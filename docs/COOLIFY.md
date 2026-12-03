@@ -103,21 +103,9 @@ does not need read:sensitive or root.
 - **Staging:** merge to `main`. CI publishes the images, then the _Deploy to
   staging_ job deploys `sha-<short>` of that commit.
 - **Production:** run _Deploy to Production (Coolify)_ with the `sha-<short>`
-  that staging runs (or a release version such as `1.3.0`). It takes a database backup, waits for
+  that staging runs (or a release tag). It takes a database backup, waits for
   it, then deploys. If the backup fails, nothing is deployed. If the deploy
   fails, the site is down: deploy the previous tag (see Rollback).
 - **Rollback:** run the same workflow with an earlier tag (the previous one is
   in Coolify's deployment history and in the workflow's run history). Migrations are not
   reverted, so they must stay compatible with the previous app version.
-
-## Releasing
-
-1. Run _Prepare release_ with the version (e.g. `1.3.0`, no `v`, newer than
-   the latest in `CHANGELOG.md`). It moves the `[Unreleased]` entries into a
-   dated section, bumps `package.json`, and pushes `release/v1.3.0`.
-2. Open the pull request from the link in the run summary and merge it once
-   CI is green. (A pull request created by the workflow would not run CI.)
-3. _Publish release_ then tags `v1.3.0`, creates the GitHub release with the
-   changelog section, and runs CI/CD on the tag, which publishes the images as
-   `1.3.0`, `1.3`, `1` and `latest`.
-4. Deploy production with _Deploy to Production (Coolify)_, `image_tag` `1.3.0`.
