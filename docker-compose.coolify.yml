@@ -12,7 +12,10 @@
 #   (sha-<short> or a release), never `main`: Coolify only pulls an image it
 #   does not have yet, so a moving tag would keep the old image.
 # - `migrate` runs the migrations and exits; `app` only starts once it exited
-#   successfully, so a failed migration leaves the running app untouched.
+#   successfully. Coolify removes the old containers before it starts these
+#   (compose resources get no rolling update), so a deploy has a short
+#   downtime and a failed migration leaves the site down until the previous
+#   tag is deployed again.
 # - No ports are published: Coolify's proxy (Traefik) routes the domain set on
 #   the `app` service in the Coolify UI to port 3000.
 # - The database is a separate Coolify PostgreSQL resource. Turn on "Connect to

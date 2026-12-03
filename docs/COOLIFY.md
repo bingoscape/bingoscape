@@ -19,8 +19,13 @@ Both environments are a Coolify **Docker Compose** resource reading
 `docker-compose.coolify.yml` from this repository. Coolify builds nothing: CI
 publishes the images to GHCR (public, so no registry login) and Coolify pulls
 the tag in `IMAGE_TAG`. A deploy runs `migrate` first; `app` only starts when
-it succeeded, and Coolify replaces the running app only when the new one is
-healthy on `/api/uptime`.
+it succeeded and is healthy once `/api/uptime` answers.
+
+Coolify gives compose resources **no rolling update**: it removes the old
+containers before it starts the new ones. Every deploy therefore has a short
+downtime (the migrations plus the app's start), and **a failed migration
+leaves the site down** until the previous tag is deployed again. This was a
+deliberate choice over splitting `migrate` and `app` into separate resources.
 
 Deploys always use an immutable tag. Coolify only pulls an image it does not
 have, so `main` or `latest` would keep the old image; the deploy script refuses
@@ -98,7 +103,8 @@ deployment and the backup. It does not need read:sensitive or root.
   staging_ job deploys `sha-<short>` of that commit.
 - **Production:** run _Deploy to Production (Coolify)_ with the `sha-<short>`
   that staging runs (or a release tag). It takes a database backup, waits for
-  it, then deploys. If the backup or the deploy fails, the job fails and the
-  previous app keeps running.
-- **Rollback:** run the same workflow with an earlier tag. Migrations are not
+  it, then deploys. If the backup fails, nothing is deployed. If the deploy
+  fails, the site is down: deploy the previous tag (see Rollback).
+- **Rollback:** run the same workflow with an earlier tag (the previous one is
+  in Coolify's deployment history and in the workflow's run history). Migrations are not
   reverted, so they must stay compatible with the previous app version.

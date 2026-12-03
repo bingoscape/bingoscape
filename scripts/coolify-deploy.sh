@@ -10,7 +10,8 @@
 #   3. start a deployment and wait until it finished
 # Coolify runs `migrate` before `app` (docker-compose.coolify.yml); a failed
 # migration or an unhealthy app fails the deployment, and this script fails
-# with it. The previous app keeps running in both cases.
+# with it. Coolify has already removed the old app by then (compose resources
+# get no rolling update): recover by deploying the previous tag.
 #
 # Environment:
 #   COOLIFY_URL         required  e.g. https://coolify.bingoscape.org
