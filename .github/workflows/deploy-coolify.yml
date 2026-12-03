@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       image_tag:
-        description: "Immutable image tag: sha-<short> (one specific commit, as deployed to staging) or a release tag such as v1.2.3. Not main or latest."
+        description: "Immutable image tag: sha-<short> (one specific commit, as deployed to staging) or a release version such as 1.2.3 (image tags carry no v). Not main or latest."
         required: true
         type: string
 

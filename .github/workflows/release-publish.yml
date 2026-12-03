@@ -1,0 +1,66 @@
+name: Publish release
+
+# Step 2 of a release: runs when a release/v<version> pull request is merged
+# (see release-prepare.yml). Tags the merge commit v<version>, creates the
+# GitHub release with that version's CHANGELOG.md section, and starts CI/CD on
+# the tag, which publishes the images as <version>, <major>.<minor>, <major>
+# and latest. A tag pushed with GITHUB_TOKEN does not trigger workflows, so
+# CI/CD is started explicitly. Production is deployed by hand afterwards.
+on:
+  pull_request:
+    types: [closed]
+    branches: [main]
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  publish:
+    name: Publish
+    # Only merged release branches of this repository (never a fork).
+    if: >-
+      github.event.pull_request.merged == true &&
+      startsWith(github.event.pull_request.head.ref, 'release/v') &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout the merge commit
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+
+      - name: Tag and create the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          SHA: ${{ github.event.pull_request.merge_commit_sha }}
+        run: |
+          set -euo pipefail
+          VERSION="$(node -p 'require("./package.json").version')"
+          if [ "$HEAD_REF" != "release/v$VERSION" ]; then
+            echo "::error::Branch $HEAD_REF does not match package.json version $VERSION"
+            exit 1
+          fi
+          node scripts/release/changelog.ts notes "$VERSION" > notes.md
+          gh api "repos/${{ github.repository }}/git/refs" -f "ref=refs/tags/v$VERSION" -f "sha=$SHA" > /dev/null
+          gh release create "v$VERSION" --title "v$VERSION" --notes-file notes.md --verify-tag
+          gh workflow run ci-cd.yml --ref "v$VERSION"
+          gh api -X DELETE "repos/${{ github.repository }}/git/refs/heads/$HEAD_REF" > /dev/null || true
+          {
+            echo "### Released v$VERSION"
+            echo
+            echo "CI/CD is publishing the images for v$VERSION."
+            echo "Deploy with Deploy to Production (Coolify), image_tag $VERSION (images carry no v), once that run is green."
+          } >> "$GITHUB_STEP_SUMMARY"
