@@ -378,6 +378,10 @@ describe("migration 0045: whole", () => {
 
   it("leaves the same columns, indexes and types as `drizzle-kit push` of the schema", async () => {
     await mig.apply(MIGRATION)
+    // The pushed schema is the end state: it also has the staff access
+    // columns of 0047 (#268) on event_participants.
+    await mig.apply("0046_better_auth_expand")
+    await mig.apply("0047_staff_access")
     const tables = [
       "bingoscape-next_api_keys",
       "bingoscape-next_clan_invites",

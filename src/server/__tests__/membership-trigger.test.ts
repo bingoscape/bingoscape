@@ -54,6 +54,9 @@ beforeAll(async () => {
   await mig.applyThrough("0040_credential_session_hygiene")
   // The user columns of Better Auth 2/4, for the same reason.
   await mig.apply("0046_better_auth_expand")
+  // The staff access columns of event_participants (#268): the helper writes
+  // them.
+  await mig.apply("0047_staff_access")
   // events.timezone is in the Drizzle schema but in no migration file (a gap
   // that predates RBAC); the fixture inserts through the schema, so add it.
   await sql`ALTER TABLE "bingoscape-next_events" ADD COLUMN IF NOT EXISTS "timezone" varchar(100) NOT NULL DEFAULT 'UTC'`

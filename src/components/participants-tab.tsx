@@ -81,6 +81,7 @@ import type {
   SortDirection,
 } from "@/app/events/[id]/(manage)/participants/types"
 import { AddClanMembersDialog } from "@/components/events/add-clan-members-dialog"
+import { StaffBadge } from "@/components/events/staff-badge"
 
 const ROLE_ICONS: Record<string, LucideIcon> = {
   admin: Crown,
@@ -751,6 +752,7 @@ export function ParticipantsTab({
             {getRoleIcon(participant.role)}
             {participant.role}
           </Badge>
+          {participant.isStaff ? <StaffBadge className="mt-1" /> : null}
         </TableCell>
         <TableCell>
           {participant.teamName ? (
@@ -964,6 +966,11 @@ export function ParticipantsTab({
               {participant.role}
             </Badge>
           </div>
+          {participant.isStaff ? (
+            <div className="flex justify-end">
+              <StaffBadge />
+            </div>
+          ) : null}
           <div className="flex items-center justify-between">
             <span className="text-sm text-muted-foreground">Team:</span>
             {participant.teamName ? (

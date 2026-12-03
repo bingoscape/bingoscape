@@ -26,8 +26,9 @@ interface Notification {
   createdAt: Date
   eventTitle: string
   eventId: string
-  teamName: string
-  tileTitle: string
+  // Null for an Event-level notification (no Team, no Tile).
+  teamName: string | null
+  tileTitle: string | null
   tileImage: string | null
 }
 
@@ -135,11 +136,13 @@ export function NotificationBell({ userId }: { userId: string }) {
                   </div>
 
                   <div className="flex grow flex-col">
-                    {/* Title: Event + Tile */}
+                    {/* Title: Event + Tile (Event only when there is none) */}
                     <h5
                       className={`text-sm ${notification.isRead ? "font-medium" : "font-bold"}`}
                     >
-                      {notification.eventTitle}: {notification.tileTitle}
+                      {notification.tileTitle
+                        ? `${notification.eventTitle}: ${notification.tileTitle}`
+                        : notification.eventTitle}
                     </h5>
 
                     {/* Message */}

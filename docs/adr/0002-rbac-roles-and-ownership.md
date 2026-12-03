@@ -111,7 +111,7 @@ Actions return `{ success: true, ... }` or `{ success: false, error, code? }`
 | # | Question | Outcome |
 | - | -------- | --------------------------- |
 | 1 | Owner and a deleted creator | `creator_id` stays the pointer plus an admin row; owner-only actions are delete, grant admin, transfer; with no creator the oldest admin owns the Event; at least one admin always remains. **Implemented.** |
-| 2 | Super admin inside an Event | Env-only allowlist (`SUPER_ADMIN_EMAILS`), reached through `/super-admin`; entries need a provider-verified email. A table with expiry was **not** built. |
+| 2 | Super admin inside an Event | Env-only allowlist (`SUPER_ADMIN_EMAILS`), reached through `/super-admin`; entries need a provider-verified email. A table with expiry was **not** built. Super-admin is still not an Event permission: to act inside an Event a super-admin joins it as a real `admin` member from the console (staff access, #268), audited, visible to the organizers and ended by leaving; it skips the entry rules but not the owner and last-admin invariants. |
 | 3 | Non-public Events | Link holders get the join card only (`link-holders`). **Decided**: non-public means unlisted, not invite-only, ADR 0001. |
 | 4 | Uploads | Follow the Event's visibility (`follow-event-visibility`). **Decided**, ADR 0001. |
 | 5 | Codephrase | Visible to participants (`players`). **Decided**: players need it for the screenshot verification, ADR 0001. |
