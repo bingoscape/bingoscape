@@ -10,6 +10,7 @@ import {
   userAuditSnapshot,
 } from "@/lib/super-admin-audit"
 import { getSuperAdminEmails, normalizeEmail } from "@/lib/super-admin-email"
+import { isAdminRole } from "@/lib/authz/roles"
 import { userLabel } from "@/lib/super-admin-format"
 import {
   emailChangeBlocker,
@@ -769,7 +770,7 @@ const joinEventAsAdminAction = adminAction(
       )
       .limit(1)
     const previousRole = current?.role ?? null
-    const alreadyAdmin = previousRole === "admin"
+    const alreadyAdmin = isAdminRole(previousRole)
 
     if (!alreadyAdmin) {
       const membership = {
