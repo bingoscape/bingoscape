@@ -48,6 +48,21 @@ jobs:
       - name: Typecheck
         run: npx tsc --noEmit
 
+      # schema.ts must match the latest migration snapshot: a schema change
+      # without `npm run db:generate` makes generate write a new migration.
+      # (Whether the migration SQL produces the snapshot is checked by
+      # src/server/__tests__/migrations-match-schema.test.ts.)
+      - name: Schema has a migration
+        env:
+          DATABASE_URL: postgres://unused@localhost/unused
+        run: |
+          npx drizzle-kit generate
+          if [ -n "$(git status --porcelain drizzle/)" ]; then
+            git status --porcelain drizzle/
+            echo "::error::src/server/db/schema.ts changed without a migration. Run npm run db:generate and commit the result."
+            exit 1
+          fi
+
       # Tests start a throwaway PostgreSQL container via testcontainers,
       # which works out of the box on ubuntu-latest runners.
       - name: Unit and integration tests

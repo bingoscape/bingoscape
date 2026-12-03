@@ -1,5 +1,8 @@
 import { PostgreSqlContainer, StartedPostgreSqlContainer } from "@testcontainers/postgresql"
-import { ChildProcessWithoutNullStreams, execSync, spawn } from "child_process"
+import { ChildProcessWithoutNullStreams, spawn } from "child_process"
+import { drizzle } from "drizzle-orm/postgres-js"
+import { migrate } from "drizzle-orm/postgres-js/migrator"
+import postgres from "postgres"
 
 declare global {
   var __DB_CONTAINER__: StartedPostgreSqlContainer;
@@ -8,7 +11,7 @@ declare global {
 
 export default async function globalSetup() {
   console.log("Starting PostgreSQL container...")
-  const container = await new PostgreSqlContainer("postgres:15-alpine")
+  const container = await new PostgreSqlContainer("postgres:18-alpine")
     .withDatabase("bingoscape_test")
     .start()
 
@@ -21,11 +24,12 @@ export default async function globalSetup() {
 
   console.log(`Database started at ${dbUrl}`)
   
-  console.log("Pushing database schema...")
-  execSync("npx drizzle-kit push", {
-    env: { ...process.env },
-    stdio: "inherit",
-  })
+  // Built from the migration files, like production, so a schema change
+  // without a migration fails the tests instead of passing on a pushed schema.
+  console.log("Running database migrations...")
+  const migrationClient = postgres(dbUrl, { max: 1, onnotice: () => undefined })
+  await migrate(drizzle(migrationClient), { migrationsFolder: "drizzle" })
+  await migrationClient.end()
 
   // 3. Start Next.js dev server on port 3001
   console.log("Starting Next.js dev server on port 3001...");
