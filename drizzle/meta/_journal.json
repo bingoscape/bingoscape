@@ -337,6 +337,13 @@
       "when": 1796283500002,
       "tag": "0047_staff_access",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1796301943000,
+      "tag": "0048_events_timezone",
+      "breakpoints": true
     }
   ]
 }
