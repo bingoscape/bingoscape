@@ -26,8 +26,9 @@ interface Notification {
   createdAt: Date
   eventTitle: string
   eventId: string
-  teamName: string
-  tileTitle: string
+  // Null for an Event-level notification (no Team, no Tile).
+  teamName: string | null
+  tileTitle: string | null
   tileImage: string | null
 }
 
@@ -86,7 +87,7 @@ export function NotificationBell({ userId }: { userId: string }) {
           {unreadCount > 0 && (
             <span
               aria-hidden="true"
-              className="absolute right-0 top-0 inline-flex -translate-y-1/2 translate-x-1/2 transform items-center justify-center rounded-sm border border-black bg-destructive px-1.5 py-1 text-xs font-bold leading-none text-destructive-foreground"
+              className="bg-destructive text-destructive-foreground absolute top-0 right-0 inline-flex translate-x-1/2 -translate-y-1/2 transform items-center justify-center rounded-sm border border-black px-1.5 py-1 text-xs leading-none font-bold"
             >
               {unreadCount}
             </span>
@@ -102,7 +103,7 @@ export function NotificationBell({ userId }: { userId: string }) {
         </div>
         <div className="max-h-[min(400px,var(--radix-popover-content-available-height))] overflow-y-auto">
           {notifications.length === 0 ? (
-            <div className="p-4 text-center text-muted-foreground">
+            <div className="text-muted-foreground p-4 text-center">
               <p>No notifications</p>
             </div>
           ) : (
@@ -112,16 +113,16 @@ export function NotificationBell({ userId }: { userId: string }) {
                 className={`relative m-2 border p-0 ${
                   notification.isRead
                     ? "bg-muted/40"
-                    : "border-l-4 border-l-info bg-background shadow-md"
+                    : "border-l-info bg-background border-l-4 shadow-md"
                 }`}
                 onClick={() => handleNotificationClick(notification.id)}
               >
                 {!notification.isRead && (
-                  <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-info"></span>
+                  <span className="bg-info absolute top-2 right-2 h-2 w-2 rounded-full"></span>
                 )}
                 <div className="flex gap-3 p-3">
                   {/* Tile image placeholder */}
-                  <div className="relative h-12 w-12 shrink-0 osrs-slot sm:h-24 sm:w-24">
+                  <div className="osrs-slot relative h-12 w-12 shrink-0 sm:h-24 sm:w-24">
                     <Image
                       src={getOptimizedImageUrl(
                         notification.tileImage ?? getRandomFrog()
@@ -135,22 +136,24 @@ export function NotificationBell({ userId }: { userId: string }) {
                   </div>
 
                   <div className="flex grow flex-col">
-                    {/* Title: Event + Tile */}
+                    {/* Title: Event + Tile (Event only when there is none) */}
                     <h5
                       className={`text-sm ${notification.isRead ? "font-medium" : "font-bold"}`}
                     >
-                      {notification.eventTitle}: {notification.tileTitle}
+                      {notification.tileTitle
+                        ? `${notification.eventTitle}: ${notification.tileTitle}`
+                        : notification.eventTitle}
                     </h5>
 
                     {/* Message */}
                     <p
-                      className={`text-sm ${notification.isRead ? "text-muted-foreground" : "text-foreground"} mb-2 mt-1`}
+                      className={`text-sm ${notification.isRead ? "text-muted-foreground" : "text-foreground"} mt-1 mb-2`}
                     >
                       {notification.message}
                     </p>
 
                     {/* Timestamp */}
-                    <p className="mb-2 text-xs text-muted-foreground">
+                    <p className="text-muted-foreground mb-2 text-xs">
                       {new Date(notification.createdAt).toLocaleString()}
                     </p>
 

@@ -13,6 +13,7 @@ import {
   desc,
   eq,
   ilike,
+  isNotNull,
   isNull,
   or,
   sql,
@@ -146,6 +147,58 @@ export async function getSuperAdminOverview(): Promise<SuperAdminOverview> {
     liveEvents: eventRow?.live ?? 0,
     upcomingEvents: eventRow?.upcoming ?? 0,
   }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Staff access (#268)                                                         */
+/* -------------------------------------------------------------------------- */
+
+export interface StaffAccessRow {
+  eventId: string
+  eventTitle: string
+  userId: string
+  user: UserRef
+  /** The role before the super-admin joined; null when they were not a member. */
+  previousRole: EventRole | null
+  since: Date
+}
+
+/** Every open staff access (any super-admin's), oldest first. */
+export async function listActiveStaffAccess(): Promise<StaffAccessRow[]> {
+  await requireSuperAdmin()
+
+  const rows = await db
+    .select({
+      eventId: eventParticipants.eventId,
+      eventTitle: events.title,
+      userId: users.id,
+      userName: users.name,
+      runescapeName: users.runescapeName,
+      previousRole: eventParticipants.previousRole,
+      since: eventParticipants.elevatedBySuperAdminAt,
+    })
+    .from(eventParticipants)
+    .innerJoin(events, eq(events.id, eventParticipants.eventId))
+    .innerJoin(users, eq(users.id, eventParticipants.userId))
+    .where(isNotNull(eventParticipants.elevatedBySuperAdminAt))
+    .orderBy(
+      asc(eventParticipants.elevatedBySuperAdminAt),
+      asc(eventParticipants.id)
+    )
+
+  return rows.map((row) => ({
+    eventId: row.eventId,
+    eventTitle: row.eventTitle,
+    userId: row.userId,
+    user: {
+      id: row.userId,
+      name: row.userName,
+      runescapeName: row.runescapeName,
+    },
+    previousRole: row.previousRole,
+    // Non-null by the where clause.
+    since: row.since ?? new Date(0),
+  }))
 }
 
 /* -------------------------------------------------------------------------- */
@@ -762,7 +815,8 @@ export const EVENT_LIST_CONFIG = {
   sortKeys: ["title", "start", "participants", "created"],
   defaultSort: "created",
   defaultDir: "desc",
-  filters: ["live", "upcoming", "ended"],
+  // `staff`: Events with an open staff access (#268).
+  filters: ["live", "upcoming", "ended", "staff"],
 } as const satisfies ListConfig<"title" | "start" | "participants" | "created">
 
 export type EventSortKey = (typeof EVENT_LIST_CONFIG.sortKeys)[number]
@@ -775,6 +829,8 @@ export interface EventListRow extends EventSummary {
   participantCount: number
   teamCount: number
   boardCount: number
+  /** Open staff accesses (super-admins who joined as admin from the console). */
+  staffAccessCount: number
 }
 
 export interface EventListScope {
@@ -800,7 +856,9 @@ export async function listEvents(
         ? sql`${events.startDate} > now()`
         : params.filter === "ended"
           ? sql`${events.endDate} < now()`
-          : undefined
+          : params.filter === "staff"
+            ? sql`exists (select 1 from ${eventParticipants} where ${eventParticipants.eventId} = ${events.id} and ${eventParticipants.elevatedBySuperAdminAt} is not null)`
+            : undefined
   const where = and(
     searchFilter,
     stateFilter,
@@ -849,6 +907,9 @@ export async function listEvents(
       boardCount: sqlCount(
         sql`select count(*) from ${bingos} where ${bingos.eventId} = ${events.id}`
       ),
+      staffAccessCount: sqlCount(
+        sql`select count(*) from ${eventParticipants} where ${eventParticipants.eventId} = ${events.id} and ${eventParticipants.elevatedBySuperAdminAt} is not null`
+      ),
     })
     .from(events)
     .leftJoin(users, eq(events.creatorId, users.id))
@@ -880,6 +941,7 @@ export async function listEvents(
       participantCount: r.participantCount,
       teamCount: r.teamCount,
       boardCount: r.boardCount,
+      staffAccessCount: r.staffAccessCount,
     })),
     totalCount,
     totalPages,
@@ -1301,7 +1363,8 @@ export const IMAGE_CACHE_LIST_CONFIG = {
   "key" | "status" | "size" | "fetched" | "refreshed" | "attempts" | "retry"
 >
 
-export type ImageCacheSortKey = (typeof IMAGE_CACHE_LIST_CONFIG.sortKeys)[number]
+export type ImageCacheSortKey =
+  (typeof IMAGE_CACHE_LIST_CONFIG.sortKeys)[number]
 
 export interface ImageCacheRow {
   key: string
@@ -1387,7 +1450,9 @@ export async function getImageCacheSummary(): Promise<ImageCacheSummary> {
 
   const [row] = await db
     .select({
-      ok: sqlCount(sql`count(*) filter (where ${osrsImageCache.status} = 'ok')`),
+      ok: sqlCount(
+        sql`count(*) filter (where ${osrsImageCache.status} = 'ok')`
+      ),
       notFound: sqlCount(
         sql`count(*) filter (where ${osrsImageCache.status} = 'not_found')`
       ),

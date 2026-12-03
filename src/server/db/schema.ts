@@ -926,6 +926,15 @@ export const eventParticipants = createTable(
     role: eventRoleEnum("role").default("participant").notNull(),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
+    // Staff access (#268): set while a super-admin holds this admin row
+    // because they joined from the console. Cleared by any later role change.
+    elevatedBySuperAdminAt: timestamp("elevated_by_super_admin_at", {
+      mode: "date",
+      withTimezone: true,
+    }),
+    // The role before the super-admin was promoted; null when they were not a
+    // member. Leaving restores it (or removes the row when null).
+    previousRole: eventRoleEnum("previous_role"),
   },
   (table) => ({
     eventUserUnique: uniqueIndex("event_participants_event_user_unique").on(
@@ -1279,12 +1288,9 @@ export const notifications = createTable("notifications", {
   eventId: uuid("event_id")
     .notNull()
     .references(() => events.id, { onDelete: "cascade" }),
-  tileId: uuid("tile_id")
-    .notNull()
-    .references(() => tiles.id, { onDelete: "cascade" }),
-  teamId: uuid("team_id")
-    .notNull()
-    .references(() => teams.id, { onDelete: "cascade" }),
+  // Null for an Event-level notification (e.g. staff access, #268).
+  tileId: uuid("tile_id").references(() => tiles.id, { onDelete: "cascade" }),
+  teamId: uuid("team_id").references(() => teams.id, { onDelete: "cascade" }),
   message: text("message").notNull(),
   isRead: boolean("is_read").default(false).notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),

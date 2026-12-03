@@ -119,9 +119,20 @@ interface BaseInput {
   tx?: Tx
 }
 
-export type ChangeRoleInput = BaseInput & { newRole: string }
+export type ChangeRoleInput = BaseInput & {
+  newRole: string
+  /**
+   * Events only. `grant`: the change is a super-admin joining from the console
+   * (staff access, #268); the row is marked and the old role kept so leaving
+   * can restore it. Without it every role change clears the marker, which
+   * turns staff access into an ordinary membership (leaving included).
+   */
+  staffAccess?: "grant"
+}
 export type AddMemberInput = BaseInput & {
   role: string
+  /** Events only: mark the new row as staff access (see `ChangeRoleInput`). */
+  staffAccess?: "grant"
   /** Clans only: make this the user's main Clan. */
   isMain?: boolean
 }
@@ -283,6 +294,12 @@ function explainDenial(
 // Event
 // ---------------------------------------------------------------------------
 
+/** Clears the staff access marker (#268). */
+const NO_STAFF_ACCESS = {
+  elevatedBySuperAdminAt: null,
+  previousRole: null,
+} as const
+
 interface EventState {
   creatorId: string | null
   /** The creator, or the oldest admin when the creator account is gone. */
@@ -432,9 +449,16 @@ async function eventChangeRole(
       )
     }
 
+    const now = new Date()
     await ctx.tx
       .update(eventParticipants)
-      .set({ role: newRole, updatedAt: new Date() })
+      .set({
+        role: newRole,
+        updatedAt: now,
+        ...(input.staffAccess === "grant"
+          ? { elevatedBySuperAdminAt: now, previousRole: target.role }
+          : NO_STAFF_ACCESS),
+      })
       .where(eq(eventParticipants.id, target.id))
     await appendLedger(ctx, {
       subjectUserId: input.userId,
@@ -511,7 +535,14 @@ async function eventAddMember(
 
     const inserted = await ctx.tx
       .insert(eventParticipants)
-      .values({ eventId: ctx.parentId, userId: input.userId, role })
+      .values({
+        eventId: ctx.parentId,
+        userId: input.userId,
+        role,
+        ...(input.staffAccess === "grant"
+          ? { elevatedBySuperAdminAt: new Date(), previousRole: null }
+          : NO_STAFF_ACCESS),
+      })
       .onConflictDoNothing({
         target: [eventParticipants.eventId, eventParticipants.userId],
       })
@@ -715,13 +746,12 @@ async function eventTransferOwnership(
       .update(events)
       .set({ creatorId: input.newOwnerId, updatedAt: new Date() })
       .where(eq(events.id, ctx.parentId))
-    // The owner is an admin; the previous owner keeps their admin role.
-    if (target.role !== "admin") {
-      await ctx.tx
-        .update(eventParticipants)
-        .set({ role: "admin", updatedAt: new Date() })
-        .where(eq(eventParticipants.id, target.id))
-    }
+    // The owner is an admin; the previous owner keeps their admin role. An
+    // owner's membership is an ordinary one: no staff access marker.
+    await ctx.tx
+      .update(eventParticipants)
+      .set({ role: "admin", updatedAt: new Date(), ...NO_STAFF_ACCESS })
+      .where(eq(eventParticipants.id, target.id))
     await appendLedger(ctx, {
       subjectUserId: input.newOwnerId,
       action: "transfer_ownership",

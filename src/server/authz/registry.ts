@@ -414,6 +414,8 @@ export const POLICY_REGISTRY: Readonly<Record<string, PolicyEntry>> = {
   [`${A}super-admin.ts#deleteEvent`]: superAdmin(SUPER_ADMIN),
   [`${A}super-admin.ts#removeEventParticipant`]: superAdmin(SUPER_ADMIN),
   [`${A}super-admin.ts#updateEventParticipantRole`]: superAdmin(SUPER_ADMIN),
+  [`${A}super-admin.ts#joinEventAsAdmin`]: superAdmin(SUPER_ADMIN),
+  [`${A}super-admin.ts#leaveEventStaffAccess`]: superAdmin(SUPER_ADMIN),
   [`${A}osrs-image-cache.ts#refreshImage`]: superAdmin(SUPER_ADMIN),
   [`${A}osrs-image-cache.ts#refreshAllImages`]: superAdmin(SUPER_ADMIN),
   [`${A}osrs-image-cache.ts#purgeImage`]: superAdmin(SUPER_ADMIN),

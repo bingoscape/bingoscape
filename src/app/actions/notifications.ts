@@ -13,25 +13,28 @@ export async function getNotifications(userId: string, limit = 10) {
   const session = await getServerAuthSession()
   if (!session?.user || session.user.id !== userId) return []
 
-  return db
-    .select({
-      id: notifications.id,
-      message: notifications.message,
-      isRead: notifications.isRead,
-      createdAt: notifications.createdAt,
-      eventTitle: events.title,
-      eventId: events.id,
-      teamName: teams.name,
-      tileTitle: tiles.title,
-      tileImage: tiles.headerImage,
-    })
-    .from(notifications)
-    .innerJoin(events, eq(events.id, notifications.eventId))
-    .innerJoin(teams, eq(teams.id, notifications.teamId))
-    .innerJoin(tiles, eq(tiles.id, notifications.tileId))
-    .where(eq(notifications.userId, userId))
-    .orderBy(desc(notifications.createdAt))
-    .limit(limit)
+  return (
+    db
+      .select({
+        id: notifications.id,
+        message: notifications.message,
+        isRead: notifications.isRead,
+        createdAt: notifications.createdAt,
+        eventTitle: events.title,
+        eventId: events.id,
+        teamName: teams.name,
+        tileTitle: tiles.title,
+        tileImage: tiles.headerImage,
+      })
+      .from(notifications)
+      .innerJoin(events, eq(events.id, notifications.eventId))
+      // Event-level notifications have no Team and no Tile.
+      .leftJoin(teams, eq(teams.id, notifications.teamId))
+      .leftJoin(tiles, eq(tiles.id, notifications.tileId))
+      .where(eq(notifications.userId, userId))
+      .orderBy(desc(notifications.createdAt))
+      .limit(limit)
+  )
 }
 
 export async function markNotificationAsRead(

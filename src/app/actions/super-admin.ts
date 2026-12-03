@@ -1,6 +1,6 @@
 "use server"
 
-import { and, eq, ne, sql } from "drizzle-orm"
+import { and, eq, isNotNull, ne, sql } from "drizzle-orm"
 
 import {
   clanAuditSnapshot,
@@ -10,6 +10,7 @@ import {
   userAuditSnapshot,
 } from "@/lib/super-admin-audit"
 import { getSuperAdminEmails, normalizeEmail } from "@/lib/super-admin-email"
+import { userLabel } from "@/lib/super-admin-format"
 import {
   emailChangeBlocker,
   userDeleteBlocker,
@@ -21,6 +22,8 @@ import {
   deleteUserSchema,
   eventParticipantSchema,
   hasChanges,
+  joinEventAsAdminSchema,
+  leaveEventStaffAccessSchema,
   updateClanMemberRoleSchema,
   updateClanSchema,
   updateEventParticipantRoleSchema,
@@ -30,12 +33,14 @@ import {
   type EVENT_ROLES,
 } from "@/lib/validation/super-admin"
 import {
+  addMember,
   changeRole,
   removeMember,
   transferOwnership,
   type MembershipResult,
 } from "@/server/authz/membership"
-import { clans, events, users } from "@/server/db/schema"
+import { clans, eventParticipants, events, users } from "@/server/db/schema"
+import { createNotification } from "@/server/notifications"
 import { revalidateAdmin } from "@/server/super-admin/revalidate"
 import {
   adminAction,
@@ -727,6 +732,181 @@ export async function updateEventParticipantRole(
   })
   if (result.success) {
     revalidateAdmin({ eventIds: [eventId], userIds: [userId] })
+  }
+  return result
+}
+
+/* -------------------------------------------------------------------------- */
+/* Staff access (#268)                                                         */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * A super-admin joins an Event as admin: a real membership (no bypass in the
+ * Event policy), marked as staff access so it is visible, audited and can be
+ * ended. Every entry rule of `joinEvent` (approval, registration window,
+ * locked/ended, private, clan) is skipped on purpose; the super-admin check
+ * is the only gate. It does not make the super-admin the owner.
+ */
+const joinEventAsAdminAction = adminAction(
+  "event.join_as_admin",
+  joinEventAsAdminSchema,
+  async ({ tx, admin, input }) => {
+    const [event] = await tx
+      .select({ title: events.title })
+      .from(events)
+      .where(eq(events.id, input.eventId))
+      .limit(1)
+    if (!event) throw notFoundError("Event")
+
+    const [current] = await tx
+      .select({ role: eventParticipants.role })
+      .from(eventParticipants)
+      .where(
+        and(
+          eq(eventParticipants.eventId, input.eventId),
+          eq(eventParticipants.userId, admin.adminId)
+        )
+      )
+      .limit(1)
+    const previousRole = current?.role ?? null
+    const alreadyAdmin = previousRole === "admin"
+
+    if (!alreadyAdmin) {
+      const membership = {
+        scope: "event" as const,
+        parentId: input.eventId,
+        userId: admin.adminId,
+        actor: { kind: "system" as const, userId: admin.adminId },
+        source: "system" as const,
+        reason: input.reason
+          ? `super-admin joined from console: ${input.reason}`
+          : "super-admin joined from console",
+        staffAccess: "grant" as const,
+        tx,
+      }
+      const result = current
+        ? await changeRole({ ...membership, newRole: "admin" })
+        : await addMember({ ...membership, role: "admin" })
+      membershipOutcome(result, "Event")
+
+      if (input.notifyOrganizers) {
+        const [self] = await tx
+          .select({
+            id: users.id,
+            name: users.name,
+            runescapeName: users.runescapeName,
+          })
+          .from(users)
+          .where(eq(users.id, admin.adminId))
+          .limit(1)
+        const who = self ? userLabel(self) : "A super-admin"
+        await createNotification(
+          input.eventId,
+          null,
+          null,
+          `${who} joined "${event.title}" as admin from the super-admin console (staff access).`,
+          { excludeUserIds: [admin.adminId], tx }
+        )
+      }
+    }
+
+    return {
+      audit: {
+        action: "event.join_as_admin",
+        targetType: "event",
+        targetId: input.eventId,
+        targetLabel: event.title,
+        before: { userId: admin.adminId, role: previousRole },
+        after: {
+          userId: admin.adminId,
+          role: "admin",
+          changed: !alreadyAdmin,
+          notifyOrganizers: input.notifyOrganizers,
+        },
+        reason: input.reason ?? null,
+      },
+      data: { alreadyAdmin },
+    }
+  }
+)
+
+export async function joinEventAsAdmin(input: {
+  eventId: string
+  notifyOrganizers?: boolean
+  reason?: string | null
+}): Promise<AdminResult<{ alreadyAdmin: boolean }>> {
+  const result = await joinEventAsAdminAction(input)
+  if (result.success) {
+    revalidateAdmin({ eventIds: [input.eventId] })
+  }
+  return result
+}
+
+/**
+ * Ends a staff access (any super-admin may end anyone's): the previous role
+ * comes back, or the membership is removed when there was none. Refused while
+ * the staff admin is the Event's last admin.
+ */
+const leaveEventStaffAccessAction = adminAction(
+  "event.leave_staff_access",
+  leaveEventStaffAccessSchema,
+  async ({ tx, admin, input }) => {
+    const [staff] = await tx
+      .select({ previousRole: eventParticipants.previousRole })
+      .from(eventParticipants)
+      .where(
+        and(
+          eq(eventParticipants.eventId, input.eventId),
+          eq(eventParticipants.userId, input.userId),
+          isNotNull(eventParticipants.elevatedBySuperAdminAt)
+        )
+      )
+      .limit(1)
+    if (!staff) throw notFoundError("Staff access")
+
+    const membership = {
+      scope: "event" as const,
+      parentId: input.eventId,
+      userId: input.userId,
+      actor: { kind: "system" as const, userId: admin.adminId },
+      source: "system" as const,
+      reason:
+        admin.adminId === input.userId
+          ? "super-admin left staff access"
+          : "super-admin ended staff access from console",
+      tx,
+    }
+    // Without `staffAccess`, changeRole clears the marker.
+    const result = staff.previousRole
+      ? await changeRole({ ...membership, newRole: staff.previousRole })
+      : await removeMember(membership)
+    if (!result.success && result.code === "LAST_ADMIN") {
+      throw conflictError(
+        "An event needs at least one admin. Promote an organizer to admin first."
+      )
+    }
+    membershipOutcome(result, "Participant")
+
+    return {
+      audit: {
+        action: "event.leave_staff_access",
+        targetType: "event",
+        targetId: input.eventId,
+        targetLabel: await parentName(tx, "event", input.eventId),
+        before: { userId: input.userId, role: "admin" },
+        after: { userId: input.userId, role: staff.previousRole },
+      },
+    }
+  }
+)
+
+export async function leaveEventStaffAccess(input: {
+  eventId: string
+  userId: string
+}): Promise<AdminResult> {
+  const result = await leaveEventStaffAccessAction(input)
+  if (result.success) {
+    revalidateAdmin({ eventIds: [input.eventId], userIds: [input.userId] })
   }
   return result
 }

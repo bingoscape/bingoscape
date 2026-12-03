@@ -117,6 +117,19 @@ export const updateEventParticipantRoleSchema = z
   .object({ eventId: uuid, userId: uuid, role: z.enum(EVENT_ROLES) })
   .strict()
 
+/** Staff access (#268): a super-admin joins an Event as admin. */
+export const joinEventAsAdminSchema = z
+  .object({
+    eventId: uuid,
+    notifyOrganizers: z.boolean().default(true),
+    /** Free text, e.g. a ticket link; kept in the audit row only. */
+    reason: optionalText(500),
+  })
+  .strict()
+
+/** Ends a staff access; any super-admin may end anyone's. */
+export const leaveEventStaffAccessSchema = eventParticipantSchema
+
 /** A wiki image cache key (the path under `/images/`), in its canonical form. */
 const imageKey = z
   .string()
