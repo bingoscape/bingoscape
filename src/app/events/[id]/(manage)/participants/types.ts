@@ -1,3 +1,4 @@
+
 import type { EventRole } from "@/lib/authz/roles"
 
 export interface Participant {

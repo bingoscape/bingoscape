@@ -42,13 +42,7 @@ import {
   UserPlus,
   type LucideIcon,
 } from "lucide-react"
-import {
-  updateParticipantRole,
-  assignParticipantToTeam,
-  updateParticipantBuyIn,
-  removeParticipantFromEvent,
-  getEventParticipants,
-} from "@/app/actions/events"
+import { updateParticipantRole, assignParticipantToTeam, updateParticipantBuyIn, removeParticipantFromEvent, getEventParticipants } from "@/app/actions/events"
 import formatRunescapeGold from "@/lib/formatRunescapeGold"
 import type { EventCapabilities } from "@/lib/authz/capabilities"
 import { eventRoleLabel, type EventRole } from "@/lib/authz/roles"
@@ -728,7 +722,7 @@ export function ParticipantsTab({
     return (
       <TableRow
         key={participant.id}
-        className={`hover:bg-muted/50 transition-colors ${index % 2 === 0 ? "bg-background" : "bg-muted/20"}`}
+        className={`transition-colors hover:bg-muted/50 ${index % 2 === 0 ? "bg-background" : "bg-muted/20"}`}
       >
         <TableCell className="w-12">
           {canRemoveParticipants() && canManage && (
@@ -767,19 +761,19 @@ export function ParticipantsTab({
               {participant.teamName}
             </Badge>
           ) : (
-            <span className="text-muted-foreground text-sm">No Team</span>
+            <span className="text-sm text-muted-foreground">No Team</span>
           )}
         </TableCell>
         <TableCell>
           <div className="flex items-center gap-3">
             {canEditBuyIns() ? (
-              <div className="bg-muted/30 flex items-center gap-2 rounded-lg p-2">
+              <div className="flex items-center gap-2 rounded-lg bg-muted/30 p-2">
                 <Checkbox
                   checked={participant.buyIn >= minimumBuyIn}
                   onCheckedChange={(checked) =>
                     handleBuyInChange(participant.id, checked as boolean)
                   }
-                  className="data-[state=checked]:border-success data-[state=checked]:bg-success h-5 w-5"
+                  className="h-5 w-5 data-[state=checked]:border-success data-[state=checked]:bg-success"
                 />
                 <span className="text-sm font-medium">
                   {participant.buyIn >= minimumBuyIn ? "Paid" : "Unpaid"}
@@ -791,10 +785,7 @@ export function ParticipantsTab({
                   {formatRunescapeGold(participant.buyIn)} GP
                 </span>
                 {participant.buyIn >= minimumBuyIn ? (
-                  <Badge
-                    variant="default"
-                    className="bg-success text-success-foreground"
-                  >
+                  <Badge variant="default" className="bg-success text-success-foreground">
                     Paid
                   </Badge>
                 ) : (
@@ -811,7 +802,7 @@ export function ParticipantsTab({
         </TableCell>
         <TableCell>
           <div className="flex items-center gap-2">
-            <span className="text-success font-medium">
+            <span className="font-medium text-success ">
               {formatRunescapeGold(participant.totalDonations)} GP
             </span>
             {canEditBuyIns() && (
@@ -819,7 +810,7 @@ export function ParticipantsTab({
                 size="sm"
                 variant="ghost"
                 onClick={() => openDonationModal(participant)}
-                className="text-success hover:bg-success/10 hover:text-success h-7 w-7 p-0"
+                className="h-7 w-7 p-0 text-success hover:bg-success/10 hover:text-success "
               >
                 <Heart className="h-4 w-4" />
               </Button>
@@ -831,13 +822,16 @@ export function ParticipantsTab({
             {participant.buyIn >= minimumBuyIn ? (
               <Badge
                 variant="default"
-                className="bg-success text-success-foreground border-0"
+                className="border-0 bg-success text-success-foreground"
               >
                 <CheckCircle className="mr-1 h-3 w-3" />
                 Verified
               </Badge>
             ) : (
-              <Badge variant="outline" className="border-warning text-warning">
+              <Badge
+                variant="outline"
+                className="border-warning text-warning"
+              >
                 <CircleAlert className="mr-1 h-3 w-3" />
                 Pending
               </Badge>
@@ -963,7 +957,7 @@ export function ParticipantsTab({
         </CardHeader>
         <CardContent className="space-y-3">
           <div className="flex items-center justify-between">
-            <span className="text-muted-foreground text-sm">Role:</span>
+            <span className="text-sm text-muted-foreground">Role:</span>
             <Badge
               variant={getRoleBadgeVariant(participant.role)}
               className="flex items-center gap-1"
@@ -978,27 +972,27 @@ export function ParticipantsTab({
             </div>
           ) : null}
           <div className="flex items-center justify-between">
-            <span className="text-muted-foreground text-sm">Team:</span>
+            <span className="text-sm text-muted-foreground">Team:</span>
             {participant.teamName ? (
               <Badge variant="outline" className="flex items-center gap-1">
                 <Users className="h-3 w-3" />
                 {participant.teamName}
               </Badge>
             ) : (
-              <span className="text-muted-foreground text-sm">No Team</span>
+              <span className="text-sm text-muted-foreground">No Team</span>
             )}
           </div>
           <div className="flex items-center justify-between">
-            <span className="text-muted-foreground text-sm">Buy-in:</span>
+            <span className="text-sm text-muted-foreground">Buy-in:</span>
             <div className="flex items-center gap-2">
               {canEditBuyIns() ? (
-                <div className="bg-muted/30 flex items-center gap-2 rounded-lg p-2">
+                <div className="flex items-center gap-2 rounded-lg bg-muted/30 p-2">
                   <Checkbox
                     checked={participant.buyIn >= minimumBuyIn}
                     onCheckedChange={(checked) =>
                       handleBuyInChange(participant.id, checked as boolean)
                     }
-                    className="data-[state=checked]:border-success data-[state=checked]:bg-success h-4 w-4"
+                    className="h-4 w-4 data-[state=checked]:border-success data-[state=checked]:bg-success"
                   />
                   <span className="text-sm font-medium">
                     {participant.buyIn >= minimumBuyIn ? "Paid" : "Unpaid"}
@@ -1012,14 +1006,14 @@ export function ParticipantsTab({
                   {participant.buyIn >= minimumBuyIn ? (
                     <Badge
                       variant="default"
-                      className="bg-success text-success-foreground text-xs"
+                      className="bg-success text-xs text-success-foreground"
                     >
                       Paid
                     </Badge>
                   ) : (
                     <Badge
                       variant="outline"
-                      className="border-warning text-warning text-xs"
+                      className="border-warning text-xs text-warning"
                     >
                       Unpaid
                     </Badge>
@@ -1029,9 +1023,9 @@ export function ParticipantsTab({
             </div>
           </div>
           <div className="flex items-center justify-between">
-            <span className="text-muted-foreground text-sm">Donations:</span>
+            <span className="text-sm text-muted-foreground">Donations:</span>
             <div className="flex items-center gap-2">
-              <span className="text-success font-medium">
+              <span className="font-medium text-success ">
                 {formatRunescapeGold(participant.totalDonations)} GP
               </span>
               {canEditBuyIns() && (
@@ -1039,7 +1033,7 @@ export function ParticipantsTab({
                   size="sm"
                   variant="ghost"
                   onClick={() => openDonationModal(participant)}
-                  className="text-success hover:bg-success/10 hover:text-success h-6 w-6 p-0"
+                  className="h-6 w-6 p-0 text-success hover:bg-success/10 hover:text-success "
                 >
                   <Heart className="h-3 w-3" />
                 </Button>
@@ -1061,22 +1055,22 @@ export function ParticipantsTab({
     <div className="flex flex-col gap-6">
       {/* Add Clan Members button */}
       {clanId && capabilities.can["participant:add"] && (
-        <div className="flex items-center justify-end">
-          <Button
-            variant="default"
-            size="sm"
-            onClick={() => setAddClanMembersDialogOpen(true)}
-          >
-            <UserPlus className="mr-2 h-4 w-4" />
-            Add Clan Members
-          </Button>
-        </div>
-      )}
+          <div className="flex items-center justify-end">
+            <Button
+              variant="default"
+              size="sm"
+              onClick={() => setAddClanMembersDialogOpen(true)}
+            >
+              <UserPlus className="mr-2 h-4 w-4" />
+              Add Clan Members
+            </Button>
+          </div>
+        )}
 
       {/* Bulk actions bar */}
       {canRemoveParticipants() && selectedParticipants.size > 0 && (
         <div className="flex items-center justify-end gap-2">
-          <span className="text-muted-foreground text-sm">
+          <span className="text-sm text-muted-foreground">
             {selectedParticipants.size} selected
           </span>
           <Button variant="destructive" size="sm" onClick={handleBulkRemove}>
@@ -1091,7 +1085,7 @@ export function ParticipantsTab({
         <CardContent className="p-6">
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
             <div className="relative">
-              <Search className="text-muted-foreground absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 transform" />
+              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 transform text-muted-foreground" />
               <Input
                 placeholder="Search participants..."
                 value={searchTerm}
@@ -1247,7 +1241,7 @@ export function ParticipantsTab({
       {/* Pagination */}
       {totalPages > 1 && (
         <div className="flex items-center justify-between">
-          <p className="text-muted-foreground text-sm">
+          <p className="text-sm text-muted-foreground">
             Showing {(currentPage - 1) * ITEMS_PER_PAGE + 1} to{" "}
             {Math.min(
               currentPage * ITEMS_PER_PAGE,

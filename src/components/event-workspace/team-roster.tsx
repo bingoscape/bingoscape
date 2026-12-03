@@ -2,7 +2,15 @@
 
 import { useState } from "react"
 import { useRouter } from "next/navigation"
-import { Crown, Edit, Shield, Sprout, Sword, Target, Users } from "lucide-react"
+import {
+  Crown,
+  Edit,
+  Shield,
+  Sprout,
+  Sword,
+  Target,
+  Users,
+} from "lucide-react"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -92,7 +100,7 @@ export function TeamRoster({
 
   return (
     <section aria-label={`${team.name} roster`}>
-      <h3 className="text-foreground mb-2 flex items-center gap-2 text-sm font-semibold">
+      <h3 className="mb-2 flex items-center gap-2 text-sm font-semibold text-foreground">
         <Users aria-hidden="true" className="h-4 w-4" />
         {team.name} ({members.length})
       </h3>
@@ -123,7 +131,7 @@ export function TeamRoster({
                 </span>
                 {member.isLeader && (
                   <Shield
-                    className="text-primary h-4 w-4 shrink-0"
+                    className="h-4 w-4 shrink-0 text-primary"
                     aria-label="Team Leader"
                   />
                 )}

@@ -55,7 +55,7 @@ export async function TeamsPanel({
   return (
     <div className="space-y-5">
       <section aria-label="Leaderboard">
-        <h3 className="text-foreground mb-2 text-sm font-semibold">
+        <h3 className="mb-2 text-sm font-semibold text-foreground">
           Leaderboard
         </h3>
         <TeamLeaderboard

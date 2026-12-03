@@ -782,7 +782,7 @@ const joinEventAsAdminAction = adminAction(
         reason: input.reason
           ? `super-admin joined from console: ${input.reason}`
           : "super-admin joined from console",
-        staffAccess: "grant" as const,
+        grantStaffAccess: true,
         tx,
       }
       const result = current

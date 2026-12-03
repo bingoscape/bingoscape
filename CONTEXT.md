@@ -42,6 +42,10 @@ The external OSRS group and stat tracking service integrated with Bingoscape.
 The Player who owns an Event (`events.creator_id`, always also an `admin` participant) or a Clan (`clans.owner_id`, always an `admin` member). A Player's role is exactly their participant row: the creator is not an implicit admin, they have an admin row. Only the Event owner can delete the Event, grant the admin role and transfer ownership; all other admin permissions belong to every admin. If an Event's creator account no longer exists, its oldest admin acts as the owner. The owner can be neither demoted nor removed; ownership is handed over by an explicit transfer, after which the previous owner remains an admin.
 _Avoid_: Creator (for the permission concept), Host
 
+**Staff access**:
+A super-admin in an Event as `admin` because they joined from the super-admin console (`joinEventAsAdmin`), for support or to rescue an Event without a working admin. It is a real admin row marked with `elevated_by_super_admin_at` and the role they held before (`previous_role`, null when they were not a member); it does not make them the Owner. Leaving (`leaveEventStaffAccess`, any super-admin may end anyone's) restores that role or removes the row, and is refused for the Last admin. Any other Role change clears the mark and the membership becomes an ordinary one. Everyone who sees the member sees a "Staff" badge.
+_Avoid_: Impersonation, God mode, Override
+
 **Last admin**:
 An Event and a Clan always keep at least one admin. A demotion or removal that would leave none is refused, also when two admins are demoted at the same moment (the Event or Clan row is locked while a role changes).
 

@@ -122,17 +122,17 @@ interface BaseInput {
 export type ChangeRoleInput = BaseInput & {
   newRole: string
   /**
-   * Events only. `grant`: the change is a super-admin joining from the console
-   * (staff access, #268); the row is marked and the old role kept so leaving
-   * can restore it. Without it every role change clears the marker, which
-   * turns staff access into an ordinary membership (leaving included).
+   * Events only. The change is a super-admin joining from the console (staff
+   * access, #268): the row is marked and the old role kept so leaving can
+   * restore it. Without it every role change clears the marker, which turns
+   * staff access into an ordinary membership (leaving included).
    */
-  staffAccess?: "grant"
+  grantStaffAccess?: boolean
 }
 export type AddMemberInput = BaseInput & {
   role: string
   /** Events only: mark the new row as staff access (see `ChangeRoleInput`). */
-  staffAccess?: "grant"
+  grantStaffAccess?: boolean
   /** Clans only: make this the user's main Clan. */
   isMain?: boolean
 }
@@ -455,7 +455,7 @@ async function eventChangeRole(
       .set({
         role: newRole,
         updatedAt: now,
-        ...(input.staffAccess === "grant"
+        ...(input.grantStaffAccess
           ? { elevatedBySuperAdminAt: now, previousRole: target.role }
           : NO_STAFF_ACCESS),
       })
@@ -539,7 +539,7 @@ async function eventAddMember(
         eventId: ctx.parentId,
         userId: input.userId,
         role,
-        ...(input.staffAccess === "grant"
+        ...(input.grantStaffAccess
           ? { elevatedBySuperAdminAt: new Date(), previousRole: null }
           : {}),
       })

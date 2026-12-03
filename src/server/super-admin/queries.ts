@@ -1367,8 +1367,7 @@ export const IMAGE_CACHE_LIST_CONFIG = {
   "key" | "status" | "size" | "fetched" | "refreshed" | "attempts" | "retry"
 >
 
-export type ImageCacheSortKey =
-  (typeof IMAGE_CACHE_LIST_CONFIG.sortKeys)[number]
+export type ImageCacheSortKey = (typeof IMAGE_CACHE_LIST_CONFIG.sortKeys)[number]
 
 export interface ImageCacheRow {
   key: string
@@ -1454,9 +1453,7 @@ export async function getImageCacheSummary(): Promise<ImageCacheSummary> {
 
   const [row] = await db
     .select({
-      ok: sqlCount(
-        sql`count(*) filter (where ${osrsImageCache.status} = 'ok')`
-      ),
+      ok: sqlCount(sql`count(*) filter (where ${osrsImageCache.status} = 'ok')`),
       notFound: sqlCount(
         sql`count(*) filter (where ${osrsImageCache.status} = 'not_found')`
       ),

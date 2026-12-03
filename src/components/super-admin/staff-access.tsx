@@ -127,6 +127,11 @@ function JoinAsAdminForm({
       router.push(`/events/${event.id}`)
     } catch {
       setError(GENERIC_FAILURE)
+      toast({
+        title: "Could not join the event",
+        description: GENERIC_FAILURE,
+        variant: "destructive",
+      })
     } finally {
       setPending(false)
     }
@@ -211,12 +216,11 @@ function JoinAsAdminForm({
 interface EndStaffAccessButtonProps {
   eventId: string
   userId: string
-  /** "Leave" for one's own staff access, "End" for someone else's. */
+  /** "Leave" for one's own staff access, "Revoke" for someone else's. */
   label: string
   /** Where to go afterwards; stays on the page (refreshed) when unset. */
   redirectTo?: string
-  size?: "sm" | "default"
-  variant?: "outline" | "ghost" | "secondary"
+  variant?: "outline" | "ghost"
 }
 
 /** Ends a staff access: restores the previous role or removes the row. */
@@ -225,7 +229,6 @@ export function EndStaffAccessButton({
   userId,
   label,
   redirectTo,
-  size = "sm",
   variant = "outline",
 }: EndStaffAccessButtonProps) {
   const router = useRouter()
@@ -261,7 +264,7 @@ export function EndStaffAccessButton({
   return (
     <Button
       type="button"
-      size={size}
+      size="sm"
       variant={variant}
       onClick={handleClick}
       disabled={pending}
