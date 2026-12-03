@@ -35,71 +35,30 @@
 
 ### Database Backups & Recovery
 
-**Backup Commands:**
+Production and staging run on Coolify; the runbooks are in `docs/COOLIFY.md`.
 
-- `./scripts/backup-db.sh daily` - Create daily backup manually
-- `./scripts/backup-db.sh weekly` - Create weekly backup manually
-- `./scripts/backup-db.sh monthly` - Create monthly backup manually
-- `./scripts/backup-db.sh pre-deploy <label>` - Create pre-deployment backup (the deploy passes the image tag as label)
-- `./scripts/setup-backup-cron.sh` - Setup automated backups (run once on server)
-
-**Restore Commands:**
-
-- `./scripts/restore-db.sh <backup-file>` - Restore database from backup
-  - Example: `./scripts/restore-db.sh backups/daily/daily-2026-03-12.sql.gz`
-  - Creates safety backup automatically before restore
-  - Interactive confirmation required
-
-**Verification:**
-
-- `./scripts/verify-backup.sh [backup-file]` - Verify backup is restorable
-  - Runs monthly via cron automatically
-  - Restores backup to temporary container and validates data
-
-**Backup Schedule (Automated via Cron):**
-
-- Daily: 3:00 AM (keep last 7)
-- Weekly: 2:00 AM Sunday (keep last 4)
-- Monthly: 1:00 AM on 1st (keep last 6)
-- Pre-deploy: Before each deployment (keep last 10)
-- Verification: 5:00 AM first Sunday of month
-
-**Backup Locations:**
-
-- Daily: `~/bingoscape/backups/daily/`
-- Weekly: `~/bingoscape/backups/weekly/`
-- Monthly: `~/bingoscape/backups/monthly/`
-- Pre-deploy: `~/bingoscape/backups/pre-deploy/`
-- Pre-restore: `~/bingoscape/backups/pre-restore/` (safety backups)
-
-**Logs:**
-
-- Backup logs: `~/bingoscape/backups/backup.log`
-- Verification logs: `~/bingoscape/backups/verification.log`
+- **Backups:** Coolify backs up the production PostgreSQL to Cloudflare R2 on a schedule (daily, keeps 14). The production deploy workflow also takes a backup right before every deploy and does not deploy if it fails. Staging is not backed up (no real data)
+- **Restore:** from the production database resource in Coolify (stop the app first). `docs/COOLIFY.md` "Restore test" restores the latest backup into a throwaway database and compares row counts with production
+- Backups hold the database only: uploads are not backed up yet, and the OSRS Wiki image cache is regenerable and **not backed up** (a restored database refetches missing files on demand, `docs/OSRS-IMAGE-CACHE.md`)
 
 **Important Notes:**
 
 - ⚠️ **ALWAYS use `db:migrate`**; there is no `db:push` script (`drizzle-kit push` can drop data and fails on a migrated database)
 - CHECK constraints are SQL-only: write them by hand in the migration, do not model them with `check()` in `schema.ts`
 - Only return error messages that are written for the user (`UserFacingError`, `AuthzError`); a driver error (`DrizzleQueryError`) carries the SQL text and parameters, so log it and answer with a generic message (`actionFailure`)
-- ✅ Pre-deployment backups are **automatic** via the Deploy workflow (skipped only when the PostgreSQL container is not running yet)
-- ✅ Backup/restore scripts read `DB_NAME`/`DB_USER` from the server's `.env` (defaults match `docker-compose.yml`: `bingoscape` / `postgres`)
-- ✅ All backups are compressed SQL dumps (`.sql.gz` format)
-- ℹ️ The OSRS Wiki image cache (`~/bingoscape/osrs-image-cache`) is regenerable and **not backed up**; a restored database refetches missing files on demand (`docs/OSRS-IMAGE-CACHE.md`)
-- ✅ Backups are validated automatically (file size and gzip integrity)
-- ✅ Restore creates safety backup before overwriting data
-- 📊 Monitor logs regularly to ensure backups complete successfully
 
 ## CI/CD & Deployment
 
-Workflows are in `.github/workflows/`; details in `docs/GITHUB-ACTIONS.md`, secrets in `docs/GITHUB-SECRETS.md`.
+Workflows are in `.github/workflows/`; details in `docs/GITHUB-ACTIONS.md`, GitHub secrets and variables in `docs/GITHUB-SECRETS.md`, the Coolify setup in `docs/COOLIFY.md`.
 
-- **CI (`ci-cd.yml`)**: on pull requests, pushes to `main` and `v*.*.*` tags it runs lint, `npx tsc --noEmit`, `npm test` and a Docker build of both targets (`runner` = app, `migrator` = migrations). PRs only build; pushes to `main` publish `:main` and `:sha-<short>`; release tags publish semver tags and `:latest`. Both images (`ghcr.io/bingoscape/bingoscape`, `ghcr.io/bingoscape/bingoscape-migrator`) always get the same tags, so one `IMAGE_TAG` selects both.
-- **Deploys are manual** (`deploy.yml`, `workflow_dispatch`, single `production` environment, no staging). Input `image_tag` is `main`, `sha-<short>` or a release tag. The workflow renders `.env` from GitHub secrets and runs `scripts/deploy.sh` on the server: pull -> pre-deploy backup -> migrations -> replace only the app container -> health check on `http://127.0.0.1:3000/api/uptime`. A failure after the app was replaced rolls back to the previous image automatically. The last good tag is in `~/bingoscape/.deployed-tag`.
-- **Migrations run during every deploy**, before the new app starts. A rollback does not revert the database, so migrations must stay compatible with the previous app version (add first, remove in a later release).
-- `migrate.yml` runs migrations without a deploy (manual, requires typing `MIGRATE`).
-- Secrets: GitHub reserves the `GITHUB_` prefix, so the GitHub OAuth secrets are `GH_OAUTH_CLIENT_ID` / `GH_OAUTH_CLIENT_SECRET`; the server `.env` (and the app) still use `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET`.
-- TLS and the reverse proxy are host nginx + certbot (not in this repo); the app listens on `127.0.0.1:3000` only.
+- **CI (`ci-cd.yml`)**: on pull requests, pushes to `main` and `v*.*.*` tags it runs lint, `npx tsc --noEmit`, `npm test` and a Docker build of both targets (`runner` = app, `migrator` = migrations). PRs only build; pushes to `main` publish `:main` and `:sha-<short>`; release tags publish semver tags without the `v` (`1.2.3`, `1.2`, `1`) and `:latest`. Both images (`ghcr.io/bingoscape/bingoscape`, `ghcr.io/bingoscape/bingoscape-migrator`) always get the same tags, so one `IMAGE_TAG` selects both.
+- **Staging** (`staging.bingoscape.org`): the `deploy-staging` job of `ci-cd.yml` deploys `sha-<short>` of every push to `main` through `scripts/coolify-deploy.sh`. Staging is public, sets `NOINDEX=1` (no search indexing) and has its own database (kept across deploys), secrets and Discord app.
+- **Production** (`bingoscape.org`): `deploy-coolify.yml` runs by hand (`image_tag` = `sha-<short>` or a release version such as `1.2.3`, never `main`/`latest`) and on every published non-pre-release (release `v1.2.3` deploys image `1.2.3`). It takes a database backup, sets `IMAGE_TAG` on the Coolify resource and deploys. Rollback = deploy an earlier tag.
+- Both environments are Coolify Docker Compose resources reading `docker-compose.coolify.yml`; Coolify pulls the CI images and builds nothing. App configuration lives in the Coolify environment variables, not in GitHub.
+- **Migrations run during every deploy**, before the new app starts (`migrate` must exit successfully before `app` starts). A rollback does not revert the database, so migrations must stay compatible with the previous app version (add first, remove in a later release).
+- Coolify compose deploys have **no rolling update**: every deploy has a short downtime, and a failed migration or unhealthy app leaves the site down until the previous tag is deployed.
+- Scheduled jobs (`/api/cron/unlock` every minute, `/api/cron/rbac-reconcile` daily in production) are Coolify scheduled tasks; failures alert Discord.
+- TLS and the reverse proxy are Coolify's Traefik; the app sends its own security headers (HSTS, `X-Frame-Options`, CSP).
 - Dependabot (`.github/dependabot.yml`) opens weekly PRs for GitHub Actions, Docker base images (Node major stays at 24) and npm (minor/patch grouped).
 
 ## Code Style Guidelines

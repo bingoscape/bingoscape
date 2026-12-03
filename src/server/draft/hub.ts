@@ -28,7 +28,7 @@ import {
  * transaction commits, so there are no phantom events for rolled-back work.
  *
  * LISTEN needs a session: it does not work through PgBouncer in transaction
- * mode (docs/PRODUCTION-SETUP.md). Needs a long-lived Node process.
+ * mode (docs/COOLIFY.md). Needs a long-lived Node process.
  */
 
 /** Concurrent streams one user may hold open (a few tabs and a phone). */

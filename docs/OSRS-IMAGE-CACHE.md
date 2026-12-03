@@ -26,14 +26,14 @@ Wiki images used to be hotlinked, so every viewer's browser fetched them from th
 
 ## Where the files are
 
-- Docker: the host directory `~/bingoscape/osrs-image-cache` is mounted at `/app/data/osrs-images` (`docker-compose.yml`, `OSRS_IMAGE_CACHE_DIR`). `scripts/deploy.sh` and `scripts/init-server.sh` create it with owner `1001` (the `nextjs` user in the container).
+- Coolify: the host directory in `HOST_OSRS_IMAGE_CACHE_DIR` (`/data/bingoscape/<env>/osrs-image-cache`) is mounted at `/app/data/osrs-images` (`docker-compose.coolify.yml`, `OSRS_IMAGE_CACHE_DIR`). It is created once with owner `1001` (the `nextjs` user in the container), see `docs/COOLIFY.md`.
 - Local development: `./.data/osrs-images` (git-ignored) unless `OSRS_IMAGE_CACHE_DIR` is set.
 - Files are named `<sha256(key)>.<ext>`. They are deliberately not in `public/uploads`: the uploads route applies the submission-image access policy (`src/server/authz/uploads.ts`) and derives the content type from the file extension.
 - There is no size cap and no eviction. Evicting would break "fetched once". The super-admin page shows the number of images and their total size so growth stays visible (see Monitoring); revisit if it grows too much.
 
 ## Backups
 
-The cache is **regenerable and not backed up**. `scripts/backup-db.sh` dumps the database only, so a restored database has `osrs_image_cache` rows without files. That is safe: an `ok` row whose file is missing counts as a miss and is fetched again on the next request (or by the warm-up). The same holds when the volume is deleted or replaced.
+The cache is **regenerable and not backed up**. The Coolify database backups contain the database only, so a restored database has `osrs_image_cache` rows without files. That is safe: an `ok` row whose file is missing counts as a miss and is fetched again on the next request (or by the warm-up). The same holds when the volume is deleted or replaced.
 
 ## Refresh and purge
 
@@ -47,7 +47,7 @@ All of these are audited admin actions.
 
 ## Monitoring
 
-- **Fetch log:** every request to the wiki writes one JSON log line `OSRS image fetched from the wiki` with `key`, `result` (`image`, `not_modified`, `not_found`, `error`), `httpStatus` (null when there was no answer), `bytes`, `durationMs` and `conditional` (true for a refresh). `docker compose logs app | grep "OSRS image fetched"` shows them. A page view of a warm cache produces none.
+- **Fetch log:** every request to the wiki writes one JSON log line `OSRS image fetched from the wiki` with `key`, `result` (`image`, `not_modified`, `not_found`, `error`), `httpStatus` (null when there was no answer), `bytes`, `durationMs` and `conditional` (true for a refresh). The `app` container's logs in Coolify show them (search for `OSRS image fetched`). A page view of a warm cache produces none.
 - **Super-admin page:** counts of cached images (with their total size), images waiting for a refresh, `not_found` and `error` rows, plus the filterable table of all keys.
 
 ## Warm-up script (optional)

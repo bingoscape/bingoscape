@@ -27,7 +27,7 @@ export const dynamic = "force-dynamic"
  * - Every stream ends after about 5 minutes (`bye` with reason `cap`) so the
  *   client reconnects and is authorized again.
  *
- * Needs a reverse proxy that does not buffer (docs/PRODUCTION-SETUP.md).
+ * Needs a reverse proxy that does not buffer (docs/COOLIFY.md).
  */
 export async function GET(
   request: Request,

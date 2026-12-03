@@ -58,7 +58,7 @@ COPY --from=builder /app/public ./public
 # Create uploads directory with proper permissions
 RUN mkdir -p /app/public/uploads && chown -R nextjs:nodejs /app/public/uploads
 
-# OSRS Wiki image cache; docker-compose.yml mounts a host directory here
+# OSRS Wiki image cache; docker-compose.coolify.yml mounts a host directory here
 RUN mkdir -p /app/data/osrs-images && chown -R nextjs:nodejs /app/data
 ENV OSRS_IMAGE_CACHE_DIR=/app/data/osrs-images
 

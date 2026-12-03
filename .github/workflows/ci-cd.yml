@@ -68,9 +68,6 @@ jobs:
       - name: Unit and integration tests
         run: npm test
 
-      - name: Validate docker-compose.yml
-        run: docker compose config -q
-
   build:
     name: Build ${{ matrix.target }} image
     needs: check

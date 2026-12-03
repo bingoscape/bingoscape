@@ -20,9 +20,6 @@
 #   the `app` service in the Coolify UI to port 3000.
 # - The database is a separate Coolify PostgreSQL resource. Turn on "Connect to
 #   Predefined Network" on this resource so DATABASE_URL can reach it.
-#
-# The old stack (docker-compose.yml, scripts/deploy.sh) stays until the
-# cleanup after the cutover.
 # =============================================================================
 
 services:
@@ -74,6 +71,8 @@ services:
       OSRS_WIKI_CONTACT_EMAIL: ${OSRS_WIKI_CONTACT_EMAIL:-}
       OSRS_IMAGE_PROXY: ${OSRS_IMAGE_PROXY:-}
       OSRS_IMAGE_CACHE_DIR: /app/data/osrs-images
+      # Staging only: 1 keeps search engines out (X-Robots-Tag, robots.txt)
+      NOINDEX: ${NOINDEX:-}
 
       SKIP_ENV_VALIDATION: "1"
     volumes:

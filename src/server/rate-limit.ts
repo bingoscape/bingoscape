@@ -37,12 +37,11 @@ export function resetRateLimits(): void {
 }
 
 /**
- * The client address. The app only listens on 127.0.0.1 behind the host nginx
- * (docs/PRODUCTION-SETUP.md: `proxy_set_header X-Forwarded-For
- * $proxy_add_x_forwarded_for`), which appends the address it saw to whatever
- * the client sent. Only the LAST entry is therefore trustworthy; earlier ones
- * are client controlled. `X-Real-IP` is not read for the same reason (nginx
- * does not set it in the documented config). Without the header (direct local
+ * The client address. The app is only reachable through the reverse proxy
+ * (Coolify's Traefik, docs/COOLIFY.md), which appends the address it saw to
+ * `X-Forwarded-For`. Only the LAST entry is therefore trustworthy; earlier ones
+ * are client controlled. `X-Real-IP` is not read, so a client cannot choose
+ * its own key through it. Without the header (direct local
  * access, tests) everybody shares the key "unknown".
  */
 export function clientIpFromHeaders(

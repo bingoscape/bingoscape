@@ -10,7 +10,7 @@ There is no feature flag: the draft is available in every Event. An Event only s
 - [Timeout modes](#timeout-modes)
 - [Discord](#discord)
 - [Architecture (for developers)](#architecture-for-developers)
-- [Operations: SSE, nginx, sweeper](#operations-sse-nginx-sweeper)
+- [Operations: SSE, proxy, sweeper](#operations-sse-proxy-sweeper)
 - [Troubleshooting](#troubleshooting)
 
 ## For organizers
@@ -169,24 +169,24 @@ The flush runs on after the response (`void`) and never throws. It claims the un
 - Draft logs follow `EVENT_AUDIT_RETENTION_DAYS` (365). `purgeExpiredDraftLogs` (run by the sweeper at boot and every 6 hours) deletes the log of drafts that are cancelled or applied and were last touched before the cutoff, except the `started` event, which carries the pick order the room needs. Live and complete-but-unapplied drafts are never purged. The rosters live in `draft_pick` and are not touched.
 - Erasure of a user: `anonymiseDraftActor(userId)` sets `draft_event.actor_user_id` to NULL and keeps the rows. `event_audit_log` is anonymised the same way (see `src/server/authz/audit-log.ts`). Pick and captain references to the user are `ON DELETE SET NULL`. The user id inside event payloads (the picked player) is part of the draft record and stays.
 
-## Operations: SSE, nginx, sweeper
+## Operations: SSE, proxy, sweeper
 
 The stream, the `LISTEN` connection and the sweeper need a long-lived Node process (true for the Docker deployment, not for serverless).
 
-- **nginx.** A dedicated unbuffered location for `/api/events/<id>/draft/stream` above `location /`, with `proxy_buffering off` and a long `proxy_read_timeout`. The exact block and a `curl -N` check are in `docs/PRODUCTION-SETUP.md`, "Live team draft".
+- **Proxy.** The stream needs a reverse proxy that neither buffers responses nor closes idle connections within the 15 s heartbeat. Coolify's Traefik does neither by default; the `curl -N` check is in `docs/COOLIFY.md`, "Reverse proxy and TLS".
 - **Database connections.** One extra permanent connection per app process for `LISTEN`. It does not work through PgBouncer in transaction pooling mode: point `DATABASE_URL` at Postgres directly (or a session-mode pooler).
-- **Sweeper.** Starts from `src/instrumentation.ts` (not during `next build`), once per second and right at boot, so a turn that expired during a deploy is resolved as soon as the new container is up. Expired turns are also resolved lazily on every pick, state read and stream connect. `GET /api/cron/draft-sweep` (bearer `CRON_SECRET`) runs the same sweep as an optional host-cron backstop.
+- **Sweeper.** Starts from `src/instrumentation.ts` (not during `next build`), once per second and right at boot, so a turn that expired during a deploy is resolved as soon as the new container is up. Expired turns are also resolved lazily on every pick, state read and stream connect. `GET /api/cron/draft-sweep` (bearer `CRON_SECRET`) runs the same sweep as an optional backstop (a Coolify scheduled task).
 - **Deploys.** Streams are closed with `bye` on `SIGTERM`; clients resume from `Last-Event-ID`. Migrations run before the new app starts and a rollback does not revert them, which is why `0041` to `0043` only add.
 
 ## Troubleshooting
 
 | Symptom | Likely cause and what to do |
 | ------- | --------------------------- |
-| The badge says "Polling" instead of "Live". | The stream is blocked or buffered. Check the nginx location (`sudo nginx -T \| grep -n draft/stream`) and run the `curl -N` check from `docs/PRODUCTION-SETUP.md`. Polling works, picks arrive within about 3 s. |
-| The badge keeps flipping to "Reconnecting". | Something closes idle connections (proxy timeout shorter than the 15 s heartbeat) or the app restarts. Check `proxy_read_timeout` and the app logs for `Draft LISTEN connection`. |
+| The badge says "Polling" instead of "Live". | The stream is blocked or buffered. Run the `curl -N` check from `docs/COOLIFY.md` and check that no extra proxy or CDN buffers in front of Traefik. Polling works, picks arrive within about 3 s. |
+| The badge keeps flipping to "Reconnecting". | Something closes idle connections (proxy timeout shorter than the 15 s heartbeat) or the app restarts. Check the proxy's timeouts and the app logs for `Draft LISTEN connection`. |
 | Picks only show after a reload. | `LISTEN` is not working: `DATABASE_URL` goes through a transaction-mode pooler. Use a direct or session-mode connection. |
 | "Too many open draft streams" (429). | A user holds more than 3 streams (tabs, phone). Close some; streams also end by themselves after about 5 minutes. |
-| The timer ran out and nothing happened. | The sweeper is not running (serverless, or `next build` environment). The turn is settled the next time anybody opens the room or picks; call `GET /api/cron/draft-sweep` from host cron as a backstop. |
+| The timer ran out and nothing happened. | The sweeper is not running (serverless, or `next build` environment). The turn is settled the next time anybody opens the room or picks; call `GET /api/cron/draft-sweep` from a Coolify scheduled task as a backstop. |
 | A captain cannot pick. | It is not their turn, the draft is paused, or they are not the leader of the on-turn team. Managers can pick for them with "Pick for team". |
 | Nothing arrives in Discord. | The Event has no active webhook, the URL is not a Discord webhook URL (anything else is refused), or Discord rejected the post: look for `Discord webhook failed` in the app logs. A failed post is never retried, and never affects the draft. |
 | Discord got the pick twice or not at all. | Posts are claimed under the row lock and move `draft.discord_posted_seq`; a double post should not be possible. If one was lost the app crashed between the claim and the HTTP call. |
