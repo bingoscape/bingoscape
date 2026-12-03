@@ -1,0 +1,117 @@
+#!/usr/bin/env bash
+# =============================================================================
+# Deploy one Bingoscape environment on Coolify (#270)
+# =============================================================================
+# Run by the CI staging deploy and the manual production deploy workflow.
+#
+# Flow:
+#   1. optional: take a database backup now and wait until it succeeded
+#   2. set IMAGE_TAG on the Coolify resource
+#   3. start a deployment and wait until it finished
+# Coolify runs `migrate` before `app` (docker-compose.coolify.yml); a failed
+# migration or an unhealthy app fails the deployment, and this script fails
+# with it. The previous app keeps running in both cases.
+#
+# Environment:
+#   COOLIFY_URL         required  e.g. https://coolify.bingoscape.org
+#   COOLIFY_TOKEN       required  API token with the write and deploy permissions
+#   COOLIFY_APP_UUID    required  UUID of the environment's compose resource
+#   IMAGE_TAG           required  sha-<short> or a release tag (never main/latest)
+#   COOLIFY_DB_UUID     optional  with COOLIFY_BACKUP_UUID: back up before deploying
+#   COOLIFY_BACKUP_UUID optional  UUID of the database's scheduled backup
+#   DEPLOY_TIMEOUT      optional  seconds, default 900
+#   BACKUP_TIMEOUT      optional  seconds, default 900
+# =============================================================================
+set -euo pipefail
+
+: "${COOLIFY_URL:?}" "${COOLIFY_TOKEN:?}" "${COOLIFY_APP_UUID:?}" "${IMAGE_TAG:?}"
+DEPLOY_TIMEOUT="${DEPLOY_TIMEOUT:-900}"
+BACKUP_TIMEOUT="${BACKUP_TIMEOUT:-900}"
+API="${COOLIFY_URL%/}/api/v1"
+POLL_SECONDS=5
+
+log() { printf '[coolify-deploy %s] %s\n' "$(date -u +%H:%M:%S)" "$*" >&2; }
+die() { log "ERROR: $*"; exit 1; }
+
+# Coolify only pulls an image it does not have, so a moving tag would keep
+# running the old image.
+if [[ ! "$IMAGE_TAG" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]]; then
+    die "Invalid IMAGE_TAG. Allowed: letters, digits, '_', '.', '-' (max 128 chars)."
+fi
+case "$IMAGE_TAG" in
+    main | latest) die "IMAGE_TAG must be immutable (sha-<short> or a release tag), not '$IMAGE_TAG'." ;;
+esac
+
+# The token goes to curl through a private header file, never the command line
+# (where other processes could read it).
+HEADERS="$(umask 077 && mktemp)"
+trap 'rm -f "$HEADERS"' EXIT
+printf 'Authorization: Bearer %s\nAccept: application/json\n' "$COOLIFY_TOKEN" > "$HEADERS"
+
+# api METHOD PATH [JSON]: prints the response body, fails on a non-2xx answer.
+api() {
+    local method="$1" path="$2" body="${3:-}" out code
+    out="$(mktemp)"
+    local args=(-sS -o "$out" -w '%{http_code}' -X "$method" -H @"$HEADERS")
+    if [ -n "$body" ]; then
+        args+=(-H 'Content-Type: application/json' --data-binary "$body")
+    fi
+    code="$(curl "${args[@]}" "$API$path")" || { rm -f "$out"; die "$method $path: request failed"; }
+    if [[ "$code" != 2* ]]; then
+        log "$method $path answered $code: $(head -c 500 "$out")"
+        rm -f "$out"
+        return 1
+    fi
+    cat "$out"
+    rm -f "$out"
+}
+
+backup_now() {
+    local path="/databases/$COOLIFY_DB_UUID/backups/$COOLIFY_BACKUP_UUID"
+    local before deadline latest status
+    before="$(api GET "$path/executions" | jq -r '[.executions[].uuid] | join(" ")')"
+    log "Starting a database backup"
+    api PATCH "$path" '{"backup_now":true}' > /dev/null || die "Could not start the backup"
+
+    deadline=$((SECONDS + BACKUP_TIMEOUT))
+    while [ "$SECONDS" -lt "$deadline" ]; do
+        sleep "$POLL_SECONDS"
+        # The newest execution that was not there before this deploy.
+        latest="$(api GET "$path/executions" | jq -c --arg before "$before" \
+            '[.executions[] | select(.uuid as $u | ($before | split(" ") | index($u)) | not)] | sort_by(.created_at) | last // empty')" || continue
+        [ -n "$latest" ] || continue
+        status="$(jq -r '.status' <<< "$latest")"
+        case "$status" in
+            success) log "Backup done ($(jq -r '.filename' <<< "$latest"))"; return 0 ;;
+            failed) die "The backup failed; not deploying." ;;
+        esac
+    done
+    die "The backup did not finish within ${BACKUP_TIMEOUT}s; not deploying."
+}
+
+if [ -n "${COOLIFY_DB_UUID:-}" ] || [ -n "${COOLIFY_BACKUP_UUID:-}" ]; then
+    : "${COOLIFY_DB_UUID:?set both COOLIFY_DB_UUID and COOLIFY_BACKUP_UUID}" "${COOLIFY_BACKUP_UUID:?set both COOLIFY_DB_UUID and COOLIFY_BACKUP_UUID}"
+    backup_now
+fi
+
+log "Setting IMAGE_TAG=$IMAGE_TAG"
+api PATCH "/applications/$COOLIFY_APP_UUID/envs" \
+    "$(jq -cn --arg v "$IMAGE_TAG" '{key: "IMAGE_TAG", value: $v}')" > /dev/null ||
+    die "Could not set IMAGE_TAG"
+
+log "Starting the deployment"
+deployment="$(api POST "/deploy?uuid=$COOLIFY_APP_UUID" | jq -r '.deployments[0].deployment_uuid // empty')" ||
+    die "Could not start the deployment"
+[ -n "$deployment" ] || die "Coolify did not return a deployment"
+log "Deployment $deployment"
+
+deadline=$((SECONDS + DEPLOY_TIMEOUT))
+while [ "$SECONDS" -lt "$deadline" ]; do
+    sleep "$POLL_SECONDS"
+    status="$(api GET "/deployments/$deployment" | jq -r '.status')" || continue
+    case "$status" in
+        finished) log "Deployed $IMAGE_TAG"; exit 0 ;;
+        failed | cancelled-by-user | skipped) die "Deployment ended with status '$status'; see the Coolify deployment log." ;;
+    esac
+done
+die "The deployment did not finish within ${DEPLOY_TIMEOUT}s; see the Coolify deployment log."

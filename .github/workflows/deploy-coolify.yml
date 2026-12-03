@@ -1,0 +1,43 @@
+name: Deploy to Production (Coolify)
+
+# Promotes an image that CI already published (and staging already ran) to
+# production on Coolify (#270). Takes a database backup first and waits for it.
+# The SSH deploy (deploy.yml) stays for the old stack until the cleanup.
+on:
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: "Immutable image tag: sha-<short> (one specific commit, as deployed to staging) or a release tag such as v1.2.3. Not main or latest."
+        required: true
+        type: string
+
+# Never run two deploys at once, and never cancel one halfway through
+concurrency:
+  group: deploy-production-coolify
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    environment: production
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Back up the database and deploy
+        env:
+          IMAGE_TAG: ${{ inputs.image_tag }}
+          COOLIFY_URL: ${{ vars.COOLIFY_URL }}
+          COOLIFY_APP_UUID: ${{ vars.COOLIFY_APP_UUID }}
+          COOLIFY_DB_UUID: ${{ vars.COOLIFY_DB_UUID }}
+          COOLIFY_BACKUP_UUID: ${{ vars.COOLIFY_BACKUP_UUID }}
+          COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}
+        run: scripts/coolify-deploy.sh

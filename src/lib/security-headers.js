@@ -4,8 +4,11 @@
  * Plain ESM JavaScript so `next.config.mjs` can import it (it runs before any
  * TypeScript is compiled) and the tests can import it through `@/lib`.
  *
- * - `STATIC_SECURITY_HEADERS` (nosniff, Referrer-Policy) go out through the
- *   `headers()` of next.config.mjs, on every response including static files.
+ * - `STATIC_SECURITY_HEADERS` (nosniff, Referrer-Policy, HSTS, X-Frame-Options)
+ *   go out through the `headers()` of next.config.mjs, on every response
+ *   including static files. HSTS and X-Frame-Options used to be added by the
+ *   host nginx; the app sends them itself so they survive a change of reverse
+ *   proxy (#270).
  * - The Content-Security-Policy is attached per request by `src/proxy.ts`
  *   instead, because next.config headers are frozen at build time and the
  *   Docker image is built without runtime env: the mode below has to be
@@ -94,10 +97,21 @@ export function cspHeader(mode, options = {}) {
   }
 }
 
+/**
+ * HSTS: one year, every subdomain, eligible for the browser preload list.
+ * Browsers ignore it over plain HTTP, so local development is unaffected, but
+ * `includeSubDomains` means every `*.bingoscape.org` host must serve HTTPS.
+ */
+export const HSTS_VALUE = "max-age=31536000; includeSubDomains; preload"
+
 /** Headers that are safe on every response and never depend on runtime env. */
 export const STATIC_SECURITY_HEADERS = [
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+  { key: "Strict-Transport-Security", value: HSTS_VALUE },
+  // Kept next to the CSP's frame-ancestors 'self' because the CSP ships as
+  // report-only by default and old browsers only know this header.
+  { key: "X-Frame-Options", value: "SAMEORIGIN" },
 ]
 
 /** The `headers()` of next.config.mjs. */

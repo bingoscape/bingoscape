@@ -3,7 +3,8 @@ name: CI/CD
 # Pull requests: lint, typecheck, tests and a non-pushing image build.
 # Push to main: the same checks, then publish the images as :main and :sha-<short>.
 # Tag v*.*.*: the same checks, then publish semver tags and :latest.
-# Deploys are manual (see deploy.yml) and pick one of these tags.
+# Push to main also deploys the new sha-<short> image to staging on Coolify.
+# Production deploys are manual (deploy-coolify.yml) and pick one of these tags.
 on:
   pull_request:
     branches: [main]
@@ -138,3 +139,29 @@ jobs:
           subject-name: ${{ env.IMAGE }}
           subject-digest: ${{ steps.build.outputs.digest }}
           push-to-registry: true
+
+  # Staging follows main: every green push deploys the image just published.
+  # The immutable sha tag is the one production promotes later (#270).
+  deploy-staging:
+    name: Deploy to staging
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: staging
+    concurrency:
+      group: deploy-staging
+      cancel-in-progress: false
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Deploy this commit to staging
+        env:
+          COOLIFY_URL: ${{ vars.COOLIFY_URL }}
+          COOLIFY_APP_UUID: ${{ vars.COOLIFY_APP_UUID }}
+          COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}
+          SHA: ${{ github.sha }}
+        run: IMAGE_TAG="sha-${SHA::7}" scripts/coolify-deploy.sh
