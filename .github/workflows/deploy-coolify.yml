@@ -2,6 +2,8 @@ name: Deploy to Production (Coolify)
 
 # Promotes an image that CI already published (and staging already ran) to
 # production on Coolify (#270). Takes a database backup first and waits for it.
+# Runs by hand, and on every published (non-pre) release: v1.2.3 deploys the
+# image 1.2.3 once CI/CD has published it for the tag.
 # The SSH deploy (deploy.yml) stays for the old stack until the cleanup.
 on:
   workflow_dispatch:
@@ -10,6 +12,8 @@ on:
         description: "Immutable image tag: sha-<short> (one specific commit, as deployed to staging) or a release version such as 1.2.3 (image tags carry no v). Not main or latest."
         required: true
         type: string
+  release:
+    types: [published]
 
 # Never run two deploys at once, and never cancel one halfway through
 concurrency:
@@ -22,8 +26,9 @@ permissions:
 jobs:
   deploy:
     name: Deploy
+    if: github.event_name != 'release' || !github.event.release.prerelease
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 70
     environment: production
 
     steps:
@@ -32,9 +37,38 @@ jobs:
         with:
           persist-credentials: false
 
+      # Release images carry no "v" (docker/metadata-action semver).
+      - name: Pick the image tag
+        id: tag
+        env:
+          INPUT_TAG: ${{ inputs.image_tag }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: echo "image_tag=${INPUT_TAG:-${RELEASE_TAG#v}}" >> "$GITHUB_OUTPUT"
+
+      # A release is published while CI/CD is still building its images.
+      - name: Wait until both images are published
+        env:
+          IMAGE_TAG: ${{ steps.tag.outputs.image_tag }}
+        run: |
+          set -euo pipefail
+          for image in bingoscape bingoscape-migrator; do
+            for attempt in $(seq 1 90); do
+              token="$(curl -fsS "https://ghcr.io/token?scope=repository:bingoscape/$image:pull" | jq -r .token)"
+              if curl -fs -o /dev/null -H "Authorization: Bearer $token" \
+                -H "Accept: application/vnd.oci.image.index.v1+json,application/vnd.docker.distribution.manifest.v2+json" \
+                "https://ghcr.io/v2/bingoscape/$image/manifests/$IMAGE_TAG"; then
+                echo "ghcr.io/bingoscape/$image:$IMAGE_TAG is published"
+                continue 2
+              fi
+              sleep 20
+            done
+            echo "::error::ghcr.io/bingoscape/$image:$IMAGE_TAG was not published within 30 minutes"
+            exit 1
+          done
+
       - name: Back up the database and deploy
         env:
-          IMAGE_TAG: ${{ inputs.image_tag }}
+          IMAGE_TAG: ${{ steps.tag.outputs.image_tag }}
           COOLIFY_URL: ${{ vars.COOLIFY_URL }}
           COOLIFY_APP_UUID: ${{ vars.COOLIFY_APP_UUID }}
           COOLIFY_DB_UUID: ${{ vars.COOLIFY_DB_UUID }}
