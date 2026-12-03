@@ -7,8 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-03
+
 ### Added
 
+- **Deploys on Coolify (#270).** `docker-compose.coolify.yml` runs `migrate` (must exit successfully) before `app` for production and staging; Coolify pulls the CI images, Traefik serves the domains and TLS, database backups go to Cloudflare R2. Staging (`staging.bingoscape.org`) deploys `sha-<short>` after every green push to `main`; production deploys by hand with _Deploy to Production (Coolify)_, which takes a database backup first. Coolify gives compose resources no rolling update: a deploy has a short downtime, and a failed migration leaves the site down until the previous tag is deployed again. The API token needs the read, write and deploy permissions. See `docs/COOLIFY.md`; the SSH deploy (`deploy.yml`, `scripts/deploy.sh`) stays until the cleanup
 - **Staff access (#268): a super-admin can join any Event as admin from the console.** "Join as admin" on `/super-admin/events/[id]` and in the events table row menu opens a confirm dialog (notify the owner, admins and management, on by default; optional reason kept in the audit log) and then opens the Event. It is a real `admin` membership through the membership helper (no bypass in the Event policy): approval, registration window, lock, end date, privacy and clan rules are skipped, the super-admin does not become the owner, and an existing participant or management member is promoted with their role kept for later. Leaving (the banner on the Event page, or "Active staff access" on the console dashboard, where any super-admin can revoke anyone's) restores that role or removes the membership; it is refused while the staff admin is the last admin. Any other role change turns staff access into an ordinary membership. Everyone who sees the member sees a "Staff" badge (participants table, team roster, console). Each join and leave writes an `admin_audit_log` row (`event.join_as_admin` / `event.leave_staff_access`), a `role_change_log` row and an `event_audit_log` row. Migration 0047 (expand only, rollback-safe): `event_participants.elevated_by_super_admin_at` and `previous_role` with a CHECK constraint, and `notifications.tile_id` / `team_id` become nullable for Event-level notifications (the previous app version does not show those, because it inner-joins Team and Tile). The console events list gets a "Staff access" filter. No automatic expiry yet
 - **Drizzle upgrade (#27): drizzle-orm 0.33 -> 0.45.4, drizzle-kit 0.24 -> 0.31.11.** No schema change (`drizzle-kit generate` reports none), no migration, the `migrator` image applies all migrations. `esbuild` is now a declared devDependency (three npm scripts use it). Driver errors arrive as `DrizzleQueryError` and their message holds the SQL text and parameters, so `actionClient` (`src/lib/safe-action.ts`) and the submission, import, buy-in and profile actions only send messages of `UserFacingError` / `AuthzError` to the client and log everything else; new `UserFacingError` in `src/lib/user-facing-error.ts`. Removed the `db:push` script (`drizzle-kit push` fails on a migrated database, use `db:migrate`)
 - **RBAC 8/8 (#191): contract phase and guard rails.** **Do not deploy before RBAC 2/8 to 7/8 (migrations 0038 to 0040) have been live for at least one release**; see `docs/DATABASE-MIGRATION.md`, "RBAC 8/8 rollout". Migration 0045 (idempotent, defensive):
@@ -57,6 +60,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Test databases are built from the migrations (#270).** Jest and Playwright run the migration files on `postgres:18` (like production) instead of `drizzle-kit push` on 15. `migrations-match-schema.test.ts` compares a migrated database with the latest snapshot, and CI fails when `schema.ts` changes without a generated migration. HSTS and `X-Frame-Options` are now sent by the app (they were added by the host nginx)
 - **RBAC 8/8 (#191) behaviour changes:**
   - `buildEventActor` no longer turns the creator into an implicit admin: the role is the participant row, `isOwner` is the owner pointer. The creator always has an admin row (Event creation inserts it, migrations 0038 and 0045 backfill it, `creator_without_participant_row` and `creator_role_conflicts` report any fault), so nothing changes for healthy data
   - Dashboard, Clan Event and manageable-Event queries no longer treat `creator_id` as a role shortcut; they read the participant row
@@ -99,6 +103,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Schema drift between production and the migrations (#270).** Migration 0048 adds `events.timezone`, which was in the schema but in no migration (a database built from the migrations failed every Event query). Migration 0049 converts `events.start_date` / `end_date` / `registration_deadline` and `bingos.scheduled_unlock_date` from `timestamp` to `timestamptz` `AT TIME ZONE 'UTC'` where they are still without time zone (production); reads no longer depend on the app running in UTC. Both are no-ops where already applied. Removed the unused `drizzle/0019_enhance_clan_invites.sql`
 - Holes closed by the migration (each a deliberate behaviour change):
   - `fetchPlayerDataFromWOM`, `updatePlayerOnWOM` and `fetchCompetitionFromWOM` answered anonymous callers and spent the server's WiseOldMan quota; they now need a signed-in user
   - `getTotalBuyInsForEvent` (any Event's buy-in total, anonymous) is gone
