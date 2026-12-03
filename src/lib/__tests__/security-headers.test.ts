@@ -24,6 +24,17 @@ describe("security headers", () => {
     expect(rules[0]!.headers).toEqual(STATIC_SECURITY_HEADERS)
   })
 
+  it("sends HSTS and frame protection that nginx used to add", async () => {
+    const rules = await securityHeaders()
+    const headers = Object.fromEntries(rules[0]!.headers.map((h) => [h.key, h.value]))
+    expect(headers["Strict-Transport-Security"]).toBe(
+      "max-age=31536000; includeSubDomains; preload"
+    )
+    expect(headers["X-Frame-Options"]).toBe("SAMEORIGIN")
+    // Ignored by modern browsers and able to cause XSS in old ones: not sent.
+    expect(headers).not.toHaveProperty("X-XSS-Protection")
+  })
+
   it("is wired into next.config.mjs", () => {
     const config = fs.readFileSync(
       path.resolve(__dirname, "../../../next.config.mjs"),
