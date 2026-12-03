@@ -2,19 +2,12 @@
 
 import { useState } from "react"
 import { useRouter } from "next/navigation"
-import {
-  Crown,
-  Edit,
-  Shield,
-  Sprout,
-  Sword,
-  Target,
-  Users,
-} from "lucide-react"
+import { Crown, Edit, Shield, Sprout, Sword, Target, Users } from "lucide-react"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { PlayerMetadataModal } from "@/components/player-metadata-modal"
+import { StaffBadge } from "@/components/events/staff-badge"
 import { cn } from "@/lib/utils"
 
 export interface RosterMember {
@@ -41,6 +34,8 @@ interface TeamRosterProps {
   team: RosterTeam
   /** Signed-in user (to mark "You" and allow editing own metadata). */
   currentUser: { id: string; runescapeName: string | null } | null
+  /** Members in the Event through staff access (#268): get a "Staff" badge. */
+  staffUserIds?: readonly string[]
 }
 
 function getSkillLevelDetails(level?: string | null) {
@@ -81,7 +76,12 @@ function getSkillLevelDetails(level?: string | null) {
 }
 
 /** Roster of one Team: leader first, skill badges, edit own metadata. */
-export function TeamRoster({ eventId, team, currentUser }: TeamRosterProps) {
+export function TeamRoster({
+  eventId,
+  team,
+  currentUser,
+  staffUserIds = [],
+}: TeamRosterProps) {
   const router = useRouter()
   const [metadataOpen, setMetadataOpen] = useState(false)
 
@@ -92,7 +92,7 @@ export function TeamRoster({ eventId, team, currentUser }: TeamRosterProps) {
 
   return (
     <section aria-label={`${team.name} roster`}>
-      <h3 className="mb-2 flex items-center gap-2 text-sm font-semibold text-foreground">
+      <h3 className="text-foreground mb-2 flex items-center gap-2 text-sm font-semibold">
         <Users aria-hidden="true" className="h-4 w-4" />
         {team.name} ({members.length})
       </h3>
@@ -123,7 +123,7 @@ export function TeamRoster({ eventId, team, currentUser }: TeamRosterProps) {
                 </span>
                 {member.isLeader && (
                   <Shield
-                    className="h-4 w-4 shrink-0 text-primary"
+                    className="text-primary h-4 w-4 shrink-0"
                     aria-label="Team Leader"
                   />
                 )}
@@ -135,6 +135,9 @@ export function TeamRoster({ eventId, team, currentUser }: TeamRosterProps) {
                     <SkillIcon aria-hidden="true" className="h-3 w-3" />
                     {skill.label}
                   </Badge>
+                )}
+                {staffUserIds.includes(member.user.id) && (
+                  <StaffBadge className="h-5 px-1.5 text-[10px]" />
                 )}
                 {isCurrentUser && (
                   <Badge variant="outline" className="text-xs">

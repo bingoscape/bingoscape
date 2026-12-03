@@ -1094,6 +1094,8 @@ export interface ParticipantRow {
   role: EventRole
   joinedAt: Date
   isCreator: boolean
+  /** In the Event through staff access since this time (#268). */
+  staffSince: Date | null
 }
 
 export async function listEventParticipants(
@@ -1155,6 +1157,7 @@ export async function listEventParticipants(
       role: eventParticipants.role,
       joinedAt: eventParticipants.createdAt,
       isCreator: sql<boolean>`${events.creatorId} = ${users.id}`,
+      staffSince: eventParticipants.elevatedBySuperAdminAt,
     })
     .from(eventParticipants)
     .innerJoin(users, eq(eventParticipants.userId, users.id))
@@ -1176,6 +1179,7 @@ export async function listEventParticipants(
       role: r.role,
       joinedAt: r.joinedAt,
       isCreator: r.isCreator === true,
+      staffSince: r.staffSince,
     })),
     totalCount,
     totalPages,

@@ -89,4 +89,24 @@ describe("migration 0047", () => {
       SET role = 'admin', previous_role = 'participant', elevated_by_super_admin_at = now()
       WHERE id = ${f.participantId}`).resolves.toBeDefined()
   })
+
+  it("leaves the same columns as `drizzle-kit push` of the schema", async () => {
+    await mig.apply(MIGRATION)
+    const tables = [
+      "bingoscape-next_event_participants",
+      "bingoscape-next_notifications",
+    ]
+    const columns = async (client: postgres.Sql) =>
+      (
+        await client<{ c: string }[]>`
+          SELECT table_name || '.' || column_name || ':' || data_type || ':' || is_nullable AS c
+          FROM information_schema.columns WHERE table_name IN ${client(tables)} ORDER BY 1`
+      ).map((x) => x.c)
+    const pushed = postgres(process.env.DATABASE_URL!, { max: 1 })
+    try {
+      expect(await columns(sql)).toEqual(await columns(pushed))
+    } finally {
+      await pushed.end()
+    }
+  })
 })

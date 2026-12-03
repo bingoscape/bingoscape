@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation"
 import { EventAccessGuard } from "@/components/event-access-guard"
+import { StaffAccessBanner } from "@/components/events/staff-access-banner"
 import { getEventCapabilities } from "@/server/authz"
 import { getEventById } from "@/server/queries/events"
 
@@ -34,5 +35,10 @@ export default async function EventLayout({
     )
   }
 
-  return <>{children}</>
+  return (
+    <>
+      <StaffAccessBanner eventId={id} />
+      {children}
+    </>
+  )
 }

@@ -79,7 +79,14 @@ const roleOf = async (eventId: string, userId: string) =>
   )[0]?.role
 
 const ledgerOf = (eventId: string, userId: string) =>
-  sql<{ action: string; old_role: string | null; new_role: string | null; source: string }[]>`
+  sql<
+    {
+      action: string
+      old_role: string | null
+      new_role: string | null
+      source: string
+    }[]
+  >`
     SELECT action, old_role, new_role, source FROM "bingoscape-next_role_change_log"
     WHERE scope_type = 'event' AND scope_id = ${eventId} AND subject_user_id = ${userId}
     ORDER BY seq`
@@ -126,7 +133,11 @@ describe("migration 0045: creators", () => {
     expect(await roleOf(eventLow, other)).toBe("management")
     // The ledger says what happened, once, from the migration (not the trigger).
     expect(await ledgerOf(eventNoRow, noRow)).toEqual([
-      expect.objectContaining({ action: "backfill", new_role: "admin", source: "migration" }),
+      expect.objectContaining({
+        action: "backfill",
+        new_role: "admin",
+        source: "migration",
+      }),
     ])
     const low = await ledgerOf(eventLow, lowRole)
     expect(low.at(-1)).toMatchObject({
@@ -138,7 +149,9 @@ describe("migration 0045: creators", () => {
     // Later writes in the same session are logged by the trigger again.
     const late = await user("late")
     await participant(eventFine, late, "participant")
-    expect((await ledgerOf(eventFine, late)).map((l) => l.source)).toEqual(["trigger"])
+    expect((await ledgerOf(eventFine, late)).map((l) => l.source)).toEqual([
+      "trigger",
+    ])
   })
 
   it("leaves Events without a creator alone", async () => {
@@ -175,20 +188,28 @@ describe("migration 0045: team_members.event_id NOT NULL", () => {
 
     await mig.apply(MIGRATION)
 
-    const rows = await sql<{ team_id: string; event_id: string; user_id: string }[]>`
+    const rows = await sql<
+      { team_id: string; event_id: string; user_id: string }[]
+    >`
       SELECT team_id, event_id, user_id FROM "bingoscape-next_team_members" ORDER BY team_id, user_id`
     expect(rows).toHaveLength(3)
     expect(rows.every((r) => r.event_id !== null)).toBe(true)
     // The older Team of the duplicate is kept.
-    expect(rows.filter((r) => r.user_id === player && r.event_id === eventId)).toEqual([
-      expect.objectContaining({ team_id: t1 }),
-    ])
+    expect(
+      rows.filter((r) => r.user_id === player && r.event_id === eventId)
+    ).toEqual([expect.objectContaining({ team_id: t1 })])
     const quarantined = await sql`
       SELECT team_id, kept_team_id, reason FROM "bingoscape-next_team_members_quarantine"`
     expect(quarantined).toEqual([
-      expect.objectContaining({ team_id: t2, kept_team_id: t1, reason: "multiple_teams_in_event" }),
+      expect.objectContaining({
+        team_id: t2,
+        kept_team_id: t1,
+        reason: "multiple_teams_in_event",
+      }),
     ])
-    expect(await isNullable("bingoscape-next_team_members", "event_id")).toBe(false)
+    expect(await isNullable("bingoscape-next_team_members", "event_id")).toBe(
+      false
+    )
   })
 
   it("rejects a row without event_id afterwards and keeps accepting one with it", async () => {
@@ -296,7 +317,8 @@ describe("migration 0045: clan_invites.created_by and the user_role enum", () =>
     await mig.apply(MIGRATION)
     await sql`DELETE FROM "bingoscape-next_user" WHERE id = ${creator}`
 
-    const rows = await sql`SELECT created_by FROM "bingoscape-next_clan_invites"`
+    const rows =
+      await sql`SELECT created_by FROM "bingoscape-next_clan_invites"`
     expect(rows).toEqual([expect.objectContaining({ created_by: null })])
   })
 
@@ -332,7 +354,8 @@ describe("migration 0045: discord_webhooks.created_by", () => {
     await mig.apply(MIGRATION)
     await sql`DELETE FROM "bingoscape-next_user" WHERE id = ${creator}`
 
-    const rows = await sql`SELECT created_by FROM "bingoscape-next_discord_webhooks"`
+    const rows =
+      await sql`SELECT created_by FROM "bingoscape-next_discord_webhooks"`
     expect(rows).toEqual([expect.objectContaining({ created_by: null })])
   })
 })
@@ -354,9 +377,12 @@ describe("migration 0045: whole", () => {
     const seeded = await seedPreviousAppState()
     await mig.apply(MIGRATION)
     const snapshot = async () => ({
-      participants: await sql`SELECT event_id, user_id, role FROM "bingoscape-next_event_participants" ORDER BY user_id`,
-      ledger: await sql`SELECT count(*)::int AS n FROM "bingoscape-next_role_change_log"`,
-      members: await sql`SELECT team_id, event_id, user_id FROM "bingoscape-next_team_members"`,
+      participants:
+        await sql`SELECT event_id, user_id, role FROM "bingoscape-next_event_participants" ORDER BY user_id`,
+      ledger:
+        await sql`SELECT count(*)::int AS n FROM "bingoscape-next_role_change_log"`,
+      members:
+        await sql`SELECT team_id, event_id, user_id FROM "bingoscape-next_team_members"`,
       keys: await sql`SELECT key_hash, key_prefix FROM "bingoscape-next_api_keys"`,
     })
     const first = await snapshot()
@@ -373,11 +399,17 @@ describe("migration 0045: whole", () => {
 
     const results = await verifyAll()
 
-    expect(violations(results).map((r) => `${r.id}${r.error ? `: ${r.error}` : ""}`)).toEqual([])
+    expect(
+      violations(results).map((r) => `${r.id}${r.error ? `: ${r.error}` : ""}`)
+    ).toEqual([])
   })
 
   it("leaves the same columns, indexes and types as `drizzle-kit push` of the schema", async () => {
     await mig.apply(MIGRATION)
+    // The pushed schema is the end state: it also has the staff access
+    // columns of 0047 (#268) on event_participants.
+    await mig.apply("0046_better_auth_expand")
+    await mig.apply("0047_staff_access")
     const tables = [
       "bingoscape-next_api_keys",
       "bingoscape-next_clan_invites",

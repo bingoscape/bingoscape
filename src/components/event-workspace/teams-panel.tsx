@@ -8,6 +8,7 @@ import {
 } from "@/components/event-workspace/team-roster"
 import { getEventStats } from "@/server/queries/stats"
 import { getTeamsByEventId } from "@/app/actions/team"
+import { getStaffAccessUserIds } from "@/server/queries/staff-access"
 import { buildLeaderboard } from "@/lib/leaderboard"
 
 interface TeamsPanelProps {
@@ -34,9 +35,10 @@ export async function TeamsPanel({
   readOnly = false,
   currentUser,
 }: TeamsPanelProps) {
-  const [teams, stats] = await Promise.all([
+  const [teams, stats, staffUserIds] = await Promise.all([
     getTeamsByEventId(eventId),
     getEventStats(eventId),
+    readOnly ? Promise.resolve([]) : getStaffAccessUserIds(eventId),
   ])
 
   const rows = buildLeaderboard(
@@ -53,7 +55,7 @@ export async function TeamsPanel({
   return (
     <div className="space-y-5">
       <section aria-label="Leaderboard">
-        <h3 className="mb-2 text-sm font-semibold text-foreground">
+        <h3 className="text-foreground mb-2 text-sm font-semibold">
           Leaderboard
         </h3>
         <TeamLeaderboard
@@ -69,6 +71,7 @@ export async function TeamsPanel({
           eventId={eventId}
           team={rosterTeam as RosterTeam}
           currentUser={currentUser}
+          staffUserIds={staffUserIds}
         />
       )}
 

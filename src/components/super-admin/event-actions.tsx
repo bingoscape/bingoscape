@@ -4,6 +4,7 @@ import { useState } from "react"
 import type React from "react"
 import { useRouter } from "next/navigation"
 import { formatInTimeZone, fromZonedTime } from "date-fns-tz"
+import { ShieldCheck } from "lucide-react"
 
 import { deleteEvent, updateEvent } from "@/app/actions/super-admin"
 import { Input } from "@/components/ui/input"
@@ -27,6 +28,7 @@ import { useClanOptions } from "./clan-options-context"
 import { ConfirmDestructiveDialog } from "./confirm-destructive-dialog"
 import { EntityActions } from "./entity-actions"
 import { runAdminAction } from "./run-admin-action"
+import { JoinAsAdminDialog } from "./staff-access"
 
 export interface EventActionsEvent {
   id: string
@@ -55,7 +57,7 @@ export function EventActions({
   variant,
   redirectAfterDelete,
 }: EventActionsProps) {
-  const [dialog, setDialog] = useState<"edit" | "delete" | null>(null)
+  const [dialog, setDialog] = useState<"join" | "edit" | "delete" | null>(null)
   const router = useRouter()
 
   return (
@@ -65,7 +67,20 @@ export function EventActions({
       variant={variant}
       onEdit={() => setDialog("edit")}
       onDelete={() => setDialog("delete")}
+      extraActions={[
+        {
+          key: "join",
+          label: "Join as admin",
+          icon: ShieldCheck,
+          onSelect: () => setDialog("join"),
+        },
+      ]}
     >
+      <JoinAsAdminDialog
+        open={dialog === "join"}
+        onOpenChange={(open) => setDialog(open ? "join" : null)}
+        event={{ id: event.id, title: event.title }}
+      />
       <AdminEditDialog
         open={dialog === "edit"}
         onOpenChange={(open) => setDialog(open ? "edit" : null)}

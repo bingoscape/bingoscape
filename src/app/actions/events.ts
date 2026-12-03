@@ -758,6 +758,7 @@ export async function getEventParticipants(eventId: string) {
         id: eventParticipants.id,
         userId: eventParticipants.userId,
         role: eventParticipants.role,
+        staffSince: eventParticipants.elevatedBySuperAdminAt,
       })
       .from(eventParticipants)
       .where(eq(eventParticipants.eventId, eventId))
@@ -843,6 +844,7 @@ export async function getEventParticipants(eventId: string) {
           buyIn: buyIn,
           totalDonations: totalDonations,
           skillLevel: metadata?.skillLevel ?? null,
+          isStaff: participant.staffSince !== null,
         }
       })
     )

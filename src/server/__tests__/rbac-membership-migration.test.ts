@@ -489,10 +489,12 @@ describe("migration 0038: dirty data", () => {
     await mig.apply(MIGRATION)
     // The pushed schema is the end state: it also has the columns of 0040
     // (RBAC 7/8), the contract of 0045 (RBAC 8/8, event_id NOT NULL) and the
-    // user columns of 0046 (Better Auth 2/4).
+    // user columns of 0046 (Better Auth 2/4) and the staff access columns of
+    // 0047 (#268).
     await mig.apply("0040_credential_session_hygiene")
     await mig.apply("0045_rbac_contract")
     await mig.apply("0046_better_auth_expand")
+    await mig.apply("0047_staff_access")
     const tables = [
       "bingoscape-next_event_participants",
       "bingoscape-next_team_members",

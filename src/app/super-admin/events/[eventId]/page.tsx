@@ -5,6 +5,7 @@ import {
   Grid3x3,
   ImageIcon,
   LayoutGrid,
+  ShieldCheck,
   Users,
   UsersRound,
 } from "lucide-react"
@@ -237,6 +238,12 @@ async function ParticipantsTab({
                 <Badge variant="warning" className="ml-2">
                   <Crown className="h-3 w-3" aria-hidden="true" />
                   Creator
+                </Badge>
+              ) : null}
+              {participant.staffSince ? (
+                <Badge variant="info" className="ml-2">
+                  <ShieldCheck className="h-3 w-3" aria-hidden="true" />
+                  Staff
                 </Badge>
               ) : null}
               {participant.user.runescapeName && participant.user.name ? (

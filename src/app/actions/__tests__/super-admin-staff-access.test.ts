@@ -6,7 +6,10 @@
  */
 import { and, eq } from "drizzle-orm"
 
-import { updateParticipantRole } from "@/app/actions/events"
+import {
+  transferEventOwnership,
+  updateParticipantRole,
+} from "@/app/actions/events"
 import { getNotifications } from "@/app/actions/notifications"
 import {
   joinEventAsAdmin,
@@ -36,6 +39,7 @@ import {
   listEvents,
 } from "@/server/super-admin/queries"
 import { parseListParams } from "@/lib/admin-list-params"
+import { getStaffAccessUserIds } from "@/server/queries/staff-access"
 
 jest.mock("@/server/auth", () => ({ getServerAuthSession: jest.fn() }))
 jest.mock("@/lib/super-admin", () => ({
@@ -341,6 +345,22 @@ describe("a later role change", () => {
     })
   })
 
+  it("an ownership transfer makes the staff access an ordinary membership", async () => {
+    await withDb(async () => {
+      const f = await seed()
+      signInAsSuperAdmin(f.id.staff)
+      await joinEventAsAdmin({ eventId: f.eventId })
+
+      signInAs(f.id.owner)
+      expect(await transferEventOwnership(f.eventId, f.id.staff)).toEqual({
+        success: true,
+      })
+
+      expect(await roleOf(f.eventId, f.id.staff)).toBe("admin")
+      expect(await staffAccessOf(f.eventId, f.id.staff)).toBeNull()
+    })
+  })
+
   it("from the console makes the staff access an ordinary membership", async () => {
     await withDb(async () => {
       const f = await seed()
@@ -545,6 +565,22 @@ describe("console events list", () => {
         all.rows.find((r) => r.id === id)?.staffAccessCount
       expect(countOf(f.eventId)).toBe(1)
       expect(countOf(other.eventId)).toBe(0)
+    })
+  })
+})
+
+describe("Event page", () => {
+  it("knows who is in the Event through staff access", async () => {
+    await withDb(async () => {
+      const f = await seed()
+      expect(await getStaffAccessUserIds(f.eventId)).toEqual([])
+
+      signInAsSuperAdmin(f.id.staff)
+      await joinEventAsAdmin({ eventId: f.eventId })
+      expect(await getStaffAccessUserIds(f.eventId)).toEqual([f.id.staff])
+
+      await leaveEventStaffAccess({ eventId: f.eventId, userId: f.id.staff })
+      expect(await getStaffAccessUserIds(f.eventId)).toEqual([])
     })
   })
 })

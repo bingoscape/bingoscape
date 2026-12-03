@@ -13,6 +13,8 @@ interface EntityActionsProps {
   variant: "menu" | "buttons"
   onEdit: () => void
   onDelete: () => void
+  /** More actions, shown before Edit (e.g. "Join as admin" for an Event). */
+  extraActions?: RowAction[]
   /** Rendered after the trigger: the dialogs this component opens. */
   children?: React.ReactNode
 }
@@ -28,9 +30,11 @@ export function EntityActions({
   variant,
   onEdit,
   onDelete,
+  extraActions = [],
   children,
 }: EntityActionsProps) {
   const actions: RowAction[] = [
+    ...extraActions,
     { key: "edit", label: `Edit ${noun}`, icon: Pencil, onSelect: onEdit },
     {
       key: "delete",
@@ -47,6 +51,19 @@ export function EntityActions({
         <RowActionsMenu subject={subject} actions={actions} />
       ) : (
         <>
+          {extraActions.map((action) => {
+            const Icon = action.icon
+            return (
+              <Button
+                key={action.key}
+                variant="outline"
+                onClick={action.onSelect}
+              >
+                {Icon ? <Icon aria-hidden="true" /> : null}
+                {action.label}
+              </Button>
+            )
+          })}
           <Button variant="outline" onClick={onEdit}>
             <Pencil aria-hidden="true" />
             Edit {noun}

@@ -1,4 +1,3 @@
-
 import type { EventRole } from "@/lib/authz/roles"
 
 export interface Participant {
@@ -11,6 +10,8 @@ export interface Participant {
   teamName: string | null
   buyIn: number
   totalDonations: number
+  /** A super-admin in the Event through staff access (#268). */
+  isStaff?: boolean
 }
 
 export interface Team {

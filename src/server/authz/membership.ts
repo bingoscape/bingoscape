@@ -541,7 +541,7 @@ async function eventAddMember(
         role,
         ...(input.staffAccess === "grant"
           ? { elevatedBySuperAdminAt: new Date(), previousRole: null }
-          : NO_STAFF_ACCESS),
+          : {}),
       })
       .onConflictDoNothing({
         target: [eventParticipants.eventId, eventParticipants.userId],

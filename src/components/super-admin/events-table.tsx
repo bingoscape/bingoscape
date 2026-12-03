@@ -1,4 +1,5 @@
 import Link from "next/link"
+import { ShieldCheck } from "lucide-react"
 
 import { ClanLink, UserLink } from "@/components/super-admin/admin-links"
 import {
@@ -11,6 +12,7 @@ import {
   EventFlagBadges,
   EventStateBadge,
 } from "@/components/super-admin/event-badges"
+import { Badge } from "@/components/ui/badge"
 import {
   toHrefState,
   type HrefState,
@@ -64,6 +66,14 @@ export async function EventsTable({
           <div className="mt-1 flex flex-wrap items-center gap-1">
             <EventStateBadge start={event.startDate} end={event.endDate} />
             <EventFlagBadges locked={event.locked} isPublic={event.public} />
+            {event.staffAccessCount > 0 ? (
+              <Badge variant="info">
+                <ShieldCheck className="h-3 w-3" aria-hidden="true" />
+                {event.staffAccessCount === 1
+                  ? "Staff access"
+                  : `Staff access (${event.staffAccessCount})`}
+              </Badge>
+            ) : null}
           </div>
         </div>
       ),
@@ -161,6 +171,7 @@ export async function EventsTable({
           { label: "Live", value: "live" },
           { label: "Upcoming", value: "upcoming" },
           { label: "Ended", value: "ended" },
+          { label: "Staff access", value: "staff" },
         ]}
       />
     </ClanOptionsProvider>
