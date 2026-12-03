@@ -644,7 +644,7 @@ More limits (same mechanism, fixed in `src/lib/rate-limit-policies.ts`):
 
 The web app also limits credentials sign-in (20 attempts per 15 minutes per IP, 10 per username and IP), sign-up (5 per hour per IP), invite links and redemptions, Event creation (10 per hour per user) and the Wise Old Man actions (20 per minute per user). A limited server action returns `{ "success": false, "error": "...", "code": "RATE_LIMITED", "retryAfterSeconds": n }`.
 
-The limits assume a single app instance. The client IP is the last entry of `X-Forwarded-For`, the one the host nginx appends.
+The limits assume a single app instance. The client IP is the last entry of `X-Forwarded-For`, the one the reverse proxy (Coolify's Traefik) appends.
 
 A submission is also refused with `403` (`code: "BOARD_LOCKED"`) when its Board is locked and with `400` (`code: "INVALID_FILE_TYPE"` / `"FILE_TOO_LARGE"`) for anything but a JPEG, PNG, GIF or WebP image of at most 25 MB. This is the same check the web upload form uses.
 

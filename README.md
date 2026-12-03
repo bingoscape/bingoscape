@@ -148,10 +148,8 @@ Setup
    # Reads DATABASE_URL from .env and offers to replace the default password.
    ./start-database.sh
 
-   # Option B: only the postgres service from docker-compose.yml
-   # (user postgres, password postgres, database bingoscape, port 127.0.0.1:5432).
-   # Set DATABASE_URL="postgresql://postgres:postgres@localhost:5432/bingoscape"
-   docker compose up -d postgres
+   # Option B: a local PostgreSQL installation
+   createdb bingoscape
    ```
 
    `start-database.sh` runs under bash. On Windows use WSL.
@@ -168,8 +166,6 @@ Setup
    npm run dev
    ```
 
-Do not use `docker compose up -d` without a service name for development. It also starts the `app` service, which pulls the published image and binds port 3000.
-
 ## Configuration
 
 Variables are validated in `src/env.js`. Some are read directly from `process.env`.
@@ -180,20 +176,21 @@ Variables are validated in `src/env.js`. Some are read directly from `process.en
 | `NEXTAUTH_URL`                               | yes                  | Public URL of the app. `VERCEL_URL` takes precedence when set.                                                                                                         |
 | `NEXTAUTH_SECRET`                            | in production        | Session secret. Generate with `openssl rand -base64 32`.                                                                                                               |
 | `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` | yes                  | Discord OAuth application.                                                                                                                                             |
-| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`   | no                   | Enables GitHub sign-in. Callback `{NEXTAUTH_URL}/api/auth/callback/github`. In GitHub Actions the secrets are named `GH_OAUTH_CLIENT_ID` and `GH_OAUTH_CLIENT_SECRET`. |
+| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`   | no                   | Enables GitHub sign-in. Callback `{NEXTAUTH_URL}/api/auth/callback/github`. Set under these names in Coolify.                                       |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`   | no                   | Enables Google sign-in. Callback `{NEXTAUTH_URL}/api/auth/callback/google`.                                                                                            |
 | `SUPER_ADMIN_EMAILS`                         | no                   | Comma-separated super-admin emails, compared case-insensitively with the email stored in the database. If empty, nobody is a super admin.                              |
-| `CRON_SECRET`                                | for scheduled unlock | Bearer token for `GET /api/cron/unlock`. The route answers 401 when it is unset. `scripts/setup-unlock-cron.sh` sets up a cron job that calls it every minute.         |
-| `OSRS_WIKI_CONTACT_EMAIL`                    | recommended          | Contact (Discord handle) in the User-Agent of requests to the OSRS Wiki (GE prices, wiki image cache). Defaults to `unknown@example.com`. In GitHub Actions it is a secret of the same name. |
-| `OSRS_IMAGE_PROXY`                           | no                   | `true` (default) serves OSRS Wiki images from the image cache (`/api/osrs-image/...`); `false` loads them from the wiki again (rollback). Read per request, so a restart is enough. In GitHub Actions it is a secret of the same name. |
-| `OSRS_IMAGE_CACHE_DIR`                       | no                   | Directory of the OSRS Wiki image cache. Defaults to `./.data/osrs-images`; `docker-compose.yml` sets `/app/data/osrs-images`. Regenerable, not backed up.                                         |
+| `CRON_SECRET`                                | for scheduled unlock | Bearer token for `GET /api/cron/unlock`. The route answers 401 when it is unset. A Coolify scheduled task calls it every minute (`docs/COOLIFY.md`).                          |
+| `OSRS_WIKI_CONTACT_EMAIL`                    | recommended          | Contact (Discord handle) in the User-Agent of requests to the OSRS Wiki (GE prices, wiki image cache). Defaults to `unknown@example.com`. |
+| `OSRS_IMAGE_PROXY`                           | no                   | `true` (default) serves OSRS Wiki images from the image cache (`/api/osrs-image/...`); `false` loads them from the wiki again (rollback). Read per request, so a restart is enough. |
+| `OSRS_IMAGE_CACHE_DIR`                       | no                   | Directory of the OSRS Wiki image cache. Defaults to `./.data/osrs-images`; the Docker image and `docker-compose.coolify.yml` set `/app/data/osrs-images`. Regenerable, not backed up.                                         |
 | `WISEOLDMAN_API_KEY`                         | no                   | Wise Old Man API key for higher rate limits.                                                                                                                           |
 | `NEXT_PUBLIC_BASE_URL`                       | no                   | Base URL used for public event page metadata. Defaults to `https://bingoscape.org`.                                                                                    |
-| `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY`         | production (Docker)  | Passed through by `docker-compose.yml`.                                                                                                                                |
+| `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY`         | production (Docker)  | Stable key for server action IDs; without it open browser tabs break after a deploy. Generate with `openssl rand -base64 32`.                                          |
+| `NOINDEX`                                    | no                   | `1` on staging: every response sends `X-Robots-Tag: noindex, nofollow` and `/robots.txt` disallows all crawlers. Read at runtime.                                     |
 | `SKIP_ENV_VALIDATION`                        | no                   | Set to `1` to skip validation (Docker build, CI).                                                                                                                      |
 | `NODE_ENV`                                   | no                   | `development`, `test` or `production`.                                                                                                                                 |
 
-`docker-compose.yml` also reads `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_NAME`, `DB_PORT` and `IMAGE_TAG` (defaults: `postgres`, `postgres`, `bingoscapedb`, `bingoscape`, `5432`, `main`).
+`docker-compose.coolify.yml` also reads `IMAGE_TAG`, `HOST_UPLOADS_DIR` and `HOST_OSRS_IMAGE_CACHE_DIR` (see [docs/COOLIFY.md](docs/COOLIFY.md)).
 
 ## Scripts
 
@@ -260,31 +257,22 @@ API version 2.1 is additive. Board payloads carry `apiVersion: "2.1"`, progressi
   - Other: `player_metadata`, `notifications`, `api_keys`, `discord_webhooks`, `admin_audit_log`, `osrs_image_cache`
 - Schema change workflow: edit `schema.ts`, run `npm run db:generate`, commit the generated SQL, run `npm run db:migrate`.
 - Migrations run on every deploy before the new app version starts. A rollback does not revert the database, so a migration must stay compatible with the previous app version: add first, remove in a later release.
-- Backups are gzip SQL dumps made by `scripts/backup-db.sh`:
-
-  | Type       | Schedule                | Kept |
-  | ---------- | ----------------------- | ---- |
-  | daily      | 03:00                   | 7    |
-  | weekly     | Sunday 02:00            | 4    |
-  | monthly    | 1st of the month, 01:00 | 6    |
-  | pre-deploy | before each deploy      | 10   |
-
-  Files are stored under `~/bingoscape/backups/<type>/`. Set up the schedule with `scripts/setup-backup-cron.sh`. Restore with `scripts/restore-db.sh <backup-file>`, which creates a safety backup first and asks for confirmation. `scripts/verify-backup.sh` restores a backup into a temporary container to check it, and runs monthly (first Sunday, 05:00). Backups contain the database only: the OSRS Wiki image cache directory is regenerable and not backed up.
+- Backups: Coolify backs up the production database to Cloudflare R2 daily (14 kept) and before every production deploy. Restores and the restore test are in [docs/COOLIFY.md](docs/COOLIFY.md). Backups contain the database only: uploads are not backed up yet, and the OSRS Wiki image cache is regenerable and not backed up.
 
 ## Deployment
 
-Production runs as Docker containers on a Debian host behind nginx and certbot (not part of this repository). The app listens on `127.0.0.1:3000`.
+Production (`bingoscape.org`) and staging (`staging.bingoscape.org`) run on [Coolify](https://coolify.io), on one server. Coolify's proxy (Traefik) terminates TLS. Each environment is a Coolify Docker Compose resource reading `docker-compose.coolify.yml`, with its own PostgreSQL database, secrets and host directories.
 
-- Images: `ghcr.io/bingoscape/bingoscape` (target `runner`, the app) and `ghcr.io/bingoscape/bingoscape-migrator` (target `migrator`, runs `drizzle-kit migrate`). Both receive the same tags, so one `IMAGE_TAG` selects both.
-- CI (`.github/workflows/ci-cd.yml`) runs on pull requests to `main`, pushes to `main` and `v*.*.*` tags: lint, type check, tests, then a Docker build of both targets on Node 24. Pull requests only build. Pushes to `main` publish `:main` and `:sha-<short>`. Release tags publish `:X.Y.Z`, `:X.Y`, `:X` and, for tags without a pre-release suffix, `:latest`.
-- Deploys are manual: run the Deploy workflow (`deploy.yml`, `workflow_dispatch`) with `image_tag` set to `main`, `sha-<short>` or a release tag. There is a single `production` environment and no staging.
-- `scripts/deploy.sh` runs on the server: pull images, pre-deploy backup (skipped if PostgreSQL is not running yet), run migrations, replace only the app container, wait for a healthy `/api/uptime`, record the tag in `~/bingoscape/.deployed-tag`. A failure after the app was replaced restores the previous image.
-- `migrate.yml` runs migrations without a deploy. It is manual and requires typing `MIGRATE`.
-- Uploads are stored on the host in `./uploads`, mounted at `/app/public/uploads`.
-- The OSRS Wiki image cache directory is `./osrs-image-cache` on the host, mounted at `/app/data/osrs-images`. `scripts/deploy.sh` creates it with owner `1001`. The cache is regenerable and not backed up; see [docs/OSRS-IMAGE-CACHE.md](docs/OSRS-IMAGE-CACHE.md).
+- Images: `ghcr.io/bingoscape/bingoscape` (target `runner`, the app) and `ghcr.io/bingoscape/bingoscape-migrator` (target `migrator`, runs `drizzle-kit migrate`). Both receive the same tags, so one `IMAGE_TAG` selects both. Coolify pulls them and builds nothing.
+- CI (`.github/workflows/ci-cd.yml`) runs on pull requests to `main`, pushes to `main` and `v*.*.*` tags: lint, type check, tests, then a Docker build of both targets on Node 24. Pull requests only build. Pushes to `main` publish `:main` and `:sha-<short>`. Release tags publish `:X.Y.Z`, `:X.Y`, `:X` (no `v`) and, for tags without a pre-release suffix, `:latest`.
+- Staging deploys automatically: every push to `main` deploys its `sha-<short>` image. Staging is public but not indexed (`NOINDEX=1`).
+- Production deploys with _Deploy to Production (Coolify)_ (`.github/workflows/deploy-coolify.yml`): by hand with `sha-<short>` or a release version such as `1.2.3`, and automatically for every published release that is not a pre-release. It backs up the database, then deploys.
+- Every deploy runs the migrations (`migrate`) before the app starts. A failed migration stops the deploy. Coolify gives compose resources no rolling update, so a deploy has a short downtime, and a failed deploy leaves the site down until the previous tag is deployed again. Rollback = deploy an earlier tag; the database is not reverted.
+- Uploads and the OSRS Wiki image cache are bind-mounted from `/data/bingoscape/<env>/` on the host. The cache is regenerable and not backed up; see [docs/OSRS-IMAGE-CACHE.md](docs/OSRS-IMAGE-CACHE.md).
+- Scheduled jobs (unlock every minute, RBAC reconciliation daily) are Coolify scheduled tasks.
 - Dependabot opens weekly PRs for GitHub Actions, Docker base images (Node stays on major 24) and npm.
 
-Setup guides: [docs/PRODUCTION-SETUP.md](docs/PRODUCTION-SETUP.md), [docs/OSRS-IMAGE-CACHE.md](docs/OSRS-IMAGE-CACHE.md), [docs/GITHUB-ACTIONS.md](docs/GITHUB-ACTIONS.md), [docs/GITHUB-SECRETS.md](docs/GITHUB-SECRETS.md), [docs/DEBIAN-USER-SETUP.md](docs/DEBIAN-USER-SETUP.md), [docs/DATABASE-MIGRATION.md](docs/DATABASE-MIGRATION.md).
+Setup guides: [docs/COOLIFY.md](docs/COOLIFY.md), [docs/GITHUB-ACTIONS.md](docs/GITHUB-ACTIONS.md), [docs/GITHUB-SECRETS.md](docs/GITHUB-SECRETS.md), [docs/OSRS-IMAGE-CACHE.md](docs/OSRS-IMAGE-CACHE.md), [docs/DATABASE-MIGRATION.md](docs/DATABASE-MIGRATION.md).
 
 ## Contributing
 
@@ -307,12 +295,11 @@ Code rules (details in [AGENTS.md](AGENTS.md) and [docs/CONTRIBUTING.md](docs/CO
 | -------------------------------------------------------- | --------------------------------------- |
 | [docs/API.md](docs/API.md)                               | RuneLite and web API reference          |
 | [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md)             | Contribution guide                      |
-| [docs/PRODUCTION-SETUP.md](docs/PRODUCTION-SETUP.md)     | Production server setup                 |
-| [docs/GITHUB-ACTIONS.md](docs/GITHUB-ACTIONS.md)         | CI, deploy and migration workflows      |
-| [docs/GITHUB-SECRETS.md](docs/GITHUB-SECRETS.md)         | GitHub secrets used by the workflows    |
+| [docs/COOLIFY.md](docs/COOLIFY.md)                       | Production and staging on Coolify       |
+| [docs/GITHUB-ACTIONS.md](docs/GITHUB-ACTIONS.md)         | CI and deploy workflows                 |
+| [docs/GITHUB-SECRETS.md](docs/GITHUB-SECRETS.md)         | GitHub secrets and variables            |
 | [docs/OSRS-IMAGE-CACHE.md](docs/OSRS-IMAGE-CACHE.md)     | OSRS Wiki image cache                   |
-| [docs/DEBIAN-USER-SETUP.md](docs/DEBIAN-USER-SETUP.md)   | Deployment user on the server           |
-| [docs/DATABASE-MIGRATION.md](docs/DATABASE-MIGRATION.md) | Moving from the old non-Docker database |
+| [docs/DATABASE-MIGRATION.md](docs/DATABASE-MIGRATION.md) | Rollout notes for larger migrations     |
 | [docs/TEAM-DRAFT.md](docs/TEAM-DRAFT.md)                 | Team draft: organizers and developers   |
 | [docs/design/osrs-theme.md](docs/design/osrs-theme.md)   | Interface theme                         |
 | [CHANGELOG.md](CHANGELOG.md)                             | Release notes                           |

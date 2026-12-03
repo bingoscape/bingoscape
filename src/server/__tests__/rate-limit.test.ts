@@ -30,7 +30,7 @@ describe("clientIpFromHeaders", () => {
   const from = (value: string | null) =>
     clientIpFromHeaders((name) => (name === "x-forwarded-for" ? value : null))
 
-  it("trusts only the last entry, the one the host nginx appended", () => {
+  it("trusts only the last entry, the one the reverse proxy appended", () => {
     expect(from("203.0.113.9")).toBe("203.0.113.9")
     expect(from("6.6.6.6, 203.0.113.9")).toBe("203.0.113.9")
     expect(from("6.6.6.6,7.7.7.7 , 203.0.113.9 ")).toBe("203.0.113.9")

@@ -1,304 +1,8 @@
 # Database Migration Guide
 
-Migrate your database from the old production server (non-Docker PostgreSQL) to the new Docker-based deployment.
+Rollout notes for migrations that need more than `npm run db:migrate`: what they change, what to check before deploying and how to roll back. Migrations run on every deploy, before the new app starts (see [COOLIFY.md](./COOLIFY.md)). A rollback of the app image does not revert the database.
 
-## Overview
-
-This guide covers migrating your PostgreSQL database using backup and restore scripts.
-
-**Timeline**: ~30-60 minutes (depending on database size)
-
----
-
-## Prerequisites
-
-- **Old Server**: SSH access with PostgreSQL installed
-- **New Server**: Docker deployment fully configured and running
-- **Network**: Ability to transfer files between servers (or via local machine)
-
----
-
-## Migration Process
-
-### Step 1: Backup Old Database
-
-SSH into your **old production server** and run:
-
-```bash
-# Option 1: If scripts are already on old server
-cd /path/to/bingoscape
-./scripts/backup-old-db.sh
-
-# Option 2: Run backup command directly
-mkdir -p ~/db-backups
-pg_dump -U postgres --clean --if-exists --no-owner --no-privileges bingoscape | \
-  gzip > ~/db-backups/bingoscape-backup-$(date +%Y%m%d_%H%M%S).sql.gz
-```
-
-**Output**: Creates compressed backup file at `~/db-backups/bingoscape-backup-TIMESTAMP.sql.gz`
-
-**Verify backup**:
-
-```bash
-# Check file exists and has reasonable size
-ls -lh ~/db-backups/
-gunzip -t ~/db-backups/bingoscape-backup-*.sql.gz  # Test integrity
-```
-
----
-
-### Step 2: Transfer Backup to New Server
-
-Choose one of these methods:
-
-#### Method A: Direct SCP Transfer
-
-```bash
-# From old server to new server
-scp ~/db-backups/bingoscape-backup-*.sql.gz user@new-server:~/bingoscape/backups/
-```
-
-#### Method B: Via Local Machine
-
-```bash
-# Download from old server
-scp user@old-server:~/db-backups/bingoscape-backup-*.sql.gz ./
-
-# Upload to new server
-scp ./bingoscape-backup-*.sql.gz user@new-server:~/bingoscape/backups/
-```
-
-#### Method C: Using rsync (for large databases)
-
-```bash
-rsync -avz --progress \
-  ~/db-backups/bingoscape-backup-*.sql.gz \
-  user@new-server:~/bingoscape/backups/
-```
-
----
-
-### Step 3: Prepare New Server
-
-SSH into your **new server** and ensure Docker deployment is ready:
-
-```bash
-cd ~/bingoscape
-
-# Verify containers are running
-docker compose ps
-
-# If not running, start them
-docker compose up -d
-
-# Create backups directory
-mkdir -p backups
-```
-
----
-
-### Step 4: Import Database
-
-On the **new server**, run the import script:
-
-```bash
-cd ~/bingoscape
-
-# List available backups
-ls -lh backups/
-
-# Import the backup
-./scripts/import-db.sh backups/bingoscape-backup-TIMESTAMP.sql.gz
-```
-
-**What the script does**:
-
-1. Stops the application container (to prevent connections during import)
-2. Imports backup into PostgreSQL Docker container
-3. Restarts application container
-
-**You'll be prompted to confirm** - type `yes` to proceed.
-
----
-
-### Step 5: Verification
-
-After import completes, verify the migration:
-
-```bash
-# Check containers are running
-docker compose ps
-
-# Verify tables exist
-docker compose exec postgres psql -U postgres -d bingoscape -c "\dt bingoscape-next_*"
-
-# Check table counts (compare with old server)
-docker compose exec postgres psql -U postgres -d bingoscape -c "
-  SELECT schemaname, tablename,
-         (SELECT count(*) FROM bingoscape-next_users) as user_count,
-         (SELECT count(*) FROM bingoscape-next_events) as event_count;
-"
-
-# View application logs for errors
-docker compose logs app --tail=50
-
-# Test the application
-curl -I https://your-domain.com
-```
-
----
-
-## Troubleshooting
-
-### Import Fails with "database does not exist"
-
-**Solution**: Create the database first:
-
-```bash
-docker compose exec postgres psql -U postgres -c "CREATE DATABASE bingoscape;"
-./scripts/import-db.sh backups/bingoscape-backup-*.sql.gz
-```
-
-### Import Fails with Permission Errors
-
-**Solution**: Ensure `.env` file has correct database credentials:
-
-```bash
-cat .env | grep DB_
-# Should show DB_USER=postgres and DB_NAME=bingoscape
-```
-
-### "No space left on device"
-
-**Solution**: Check disk space and clean up:
-
-```bash
-df -h
-docker system prune -a  # Clean up unused Docker data
-```
-
-### Application Won't Start After Import
-
-**Solution**: Check for migration issues:
-
-```bash
-# View detailed logs
-docker compose logs app
-
-# Restart all services
-docker compose restart
-
-# If needed, run migrations
-docker compose run --rm migrate
-```
-
-### Backup File Corrupted
-
-**Solution**: Verify integrity and re-create:
-
-```bash
-# Test backup file
-gunzip -t backups/bingoscape-backup-*.sql.gz
-
-# If corrupted, create new backup from old server
-```
-
----
-
-## Rollback Procedure
-
-If migration fails and you need to rollback:
-
-### On New Server:
-
-```bash
-# Stop containers
-docker compose down
-
-# Remove database volume (WARNING: deletes all data)
-docker volume rm bingoscape_postgres_data
-
-# Restart with fresh database
-docker compose up -d
-
-# Try import again or restore from a previous backup
-```
-
----
-
-## Post-Migration Checklist
-
-- [ ] All containers running: `docker compose ps`
-- [ ] Database tables present: Check with `\dt` command
-- [ ] Application accessible via browser
-- [ ] User login works
-- [ ] Key functionality tested (create event, submit, etc.)
-- [ ] Uploads directory has correct permissions (775)
-- [ ] SSL certificates working
-- [ ] No errors in logs: `docker compose logs`
-
----
-
-## Best Practices
-
-### Before Migration
-
-1. **Announce downtime** to users
-2. **Test migration** on a staging environment first
-3. **Backup new server's database** before import (if it has data)
-4. **Document old server credentials** for reference
-
-### During Migration
-
-1. **Monitor import progress** - large databases take time
-2. **Keep backup file** until migration is verified
-3. **Don't delete old database** immediately
-
-### After Migration
-
-1. **Keep old server running** for 24-48 hours as fallback
-2. **Monitor application logs** for unexpected errors
-3. **Backup new database** immediately after successful migration
-4. **Update DNS** only after full verification
-
----
-
-## Database Size Estimates
-
-Import time estimates based on database size:
-
-- **< 100 MB**: 1-2 minutes
-- **100 MB - 1 GB**: 5-15 minutes
-- **1 GB - 10 GB**: 15-60 minutes
-- **> 10 GB**: 1+ hours
-
-**Progress monitoring**:
-
-```bash
-# Watch import progress in real-time
-docker compose logs -f postgres
-```
-
----
-
-## Alternative: Manual Migration
-
-If scripts don't work, you can migrate manually:
-
-### Backup (old server):
-
-```bash
-pg_dump -U postgres bingoscape > /tmp/backup.sql
-gzip /tmp/backup.sql
-```
-
-### Import (new server):
-
-```bash
-gunzip -c backup.sql.gz | docker compose exec -T postgres psql -U postgres -d bingoscape
-```
-
----
+To undo a migration's data effects, restore the backup Coolify takes before every production deploy (see "Restore" in [COOLIFY.md](./COOLIFY.md)). To check a migration on production data first, restore the latest backup into a throwaway database as in the "Restore test" runbook and point `DATABASE_URL` at it.
 
 ## RBAC 2/8 rollout (migration `0038_rbac_membership_integrity`)
 
@@ -315,7 +19,7 @@ Phase 2 of the RBAC consolidation (epic #183, issue #185). Expand-only: no colum
 | Ledger | New `role_change_log` (one `baseline` row per existing Event and Clan membership) and `event_audit_log`, both without foreign keys and with CHECK constraints on the enumerated columns. Not written by the app yet (RBAC 3/8). |
 | Users | Unique `users_username_unique` and `users_email_unique`, created **only if the column has no duplicates**; otherwise the migration logs a `NOTICE` and skips that index, so a deploy never fails on dirty user data. |
 
-Every statement is idempotent, so re-running the migration (`migrate.yml`) is a no-op.
+Every statement is idempotent, so re-running the migration (redeploying the same tag) is a no-op.
 
 **Compatibility with the previous app version.** It inserts `team_members` without `event_id` (NULL is tolerated by every constraint) and inserts participants without `ON CONFLICT`; a racing duplicate join then fails with a unique violation instead of creating a duplicate row. The new app fills `event_id` and uses `ON CONFLICT DO NOTHING`. `NOT NULL` on `team_members.event_id` follows in RBAC 8/8, after re-running the backfill:
 
@@ -326,7 +30,7 @@ FROM "bingoscape-next_teams" t WHERE tm.team_id = t.id AND tm.event_id IS NULL;
 
 Memberships created by the previous app after this migration have no ledger row until migration 0039 (RBAC 3/8) baselines them; `ledger_drift` reports them until then.
 
-**Before deploying: verify on a restored production backup** (see `scripts/restore-db.sh`, or restore into a scratch database):
+**Before deploying: verify on a restored production backup** (restore it into a scratch database as in the "Restore test" runbook of `docs/COOLIFY.md`):
 
 ```bash
 DATABASE_URL=postgres://.../scratch npm run db:verify-rbac   # before: the duplicate checks list the rows 0038 will clean up; the ledger and event_id checks print ERR (their tables do not exist yet)
@@ -346,7 +50,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS "users_email_unique" ON "bingoscape-next_user"
 
 Emails that differ only in letter case do not block the index; `duplicate_emails_ignoring_case` lists them for review.
 
-**Quarantine and rollback.** Nothing is lost silently: removed rows are in `event_participants_quarantine` and `team_members_quarantine` (with the id of the row that was kept and, for Teams, the kept Team). If a kept Team is wrong, move the Player back by hand and delete the quarantine row. To undo the data changes, restore the pre-deploy backup (`scripts/restore-db.sh`); rolling back only the app image leaves the new tables and constraints in place, which the previous version tolerates.
+**Quarantine and rollback.** Nothing is lost silently: removed rows are in `event_participants_quarantine` and `team_members_quarantine` (with the id of the row that was kept and, for Teams, the kept Team). If a kept Team is wrong, move the Player back by hand and delete the quarantine row. To undo the data changes, restore the pre-deploy backup (`docs/COOLIFY.md`); rolling back only the app image leaves the new tables and constraints in place, which the previous version tolerates.
 
 **Retention and erasure.** `event_audit_log` is meant to be kept `EVENT_AUDIT_RETENTION_DAYS` (365, `src/server/authz/audit-log.ts`); no purge job exists yet (#242). `role_change_log` is kept: replaying it must give the live roles. They hold user ids without foreign keys, so a user-erasure request is served by setting `actor_user_id` / `subject_user_id` to `NULL` on that user's rows.
 
@@ -364,14 +68,9 @@ Phase 3 of the RBAC consolidation (epic #183, issue #186). Add-first and compati
 
 Every statement is idempotent. To switch the trigger off in an emergency: `ALTER TABLE "bingoscape-next_event_participants" DISABLE TRIGGER event_participants_role_ledger;` (and `clan_members_role_ledger` on `bingoscape-next_clan_members`); the next reconciliation run then reports ledger drift for writes made in the meantime.
 
-**Daily reconciliation.** The verification queries of `src/server/authz/verification.ts` run once a day through `GET /api/cron/rbac-reconcile` (bearer `CRON_SECRET`, like `/api/cron/unlock`). It answers `200` when every `error` check is empty and `500` with the first rows of each finding otherwise. `scripts/rbac-reconcile.sh` calls it from host cron, appends the result to `backups/rbac-reconcile.log` and posts failures to Discord when `BACKUP_ALERT_WEBHOOK_URL` is set in the server `.env` (the variable the backups already use). Install once on the server:
+**Daily reconciliation.** The verification queries of `src/server/authz/verification.ts` run once a day through `GET /api/cron/rbac-reconcile` (bearer `CRON_SECRET`, like `/api/cron/unlock`). It answers `200` when every `error` check is empty and `500` with the first rows of each finding otherwise. In production it is the `rbac-reconcile` scheduled task in Coolify (daily at 4:00, see `docs/COOLIFY.md`): a non-2xx answer fails the task and Coolify posts the failure to Discord. To run it by hand, use the task's run button in Coolify.
 
-```bash
-./scripts/setup-rbac-reconcile-cron.sh   # daily at 4:00 AM, after the 3:00 AM backup
-./scripts/rbac-reconcile.sh              # run it by hand
-```
-
-Without `CRON_SECRET` the route answers `401` and the script reports that it cannot run. Findings are fixed by hand (see "RBAC 2/8 rollout" for the duplicate and quarantine checks); the job never repairs data.
+Without `CRON_SECRET` the route answers `401`, so the task fails. Findings are fixed by hand (see "RBAC 2/8 rollout" for the duplicate and quarantine checks); the job never repairs data.
 
 **Ownership rules the app now enforces** (all in `src/server/authz/membership.ts`): an Event and a Clan always keep an admin; the Event creator and the Clan owner can be neither demoted nor removed (transfer ownership first); nobody grants or adds a role above their own; deleting an Event, granting the admin role and transferring ownership are owner-only. For an Event whose creator account is gone (`creator_id` is null), its oldest admin acts as the owner for the owner-only actions. Existing data that already violates an invariant is not changed; the reconciliation reports it (for example `events_without_admin`, `creator_role_conflicts`).
 
@@ -409,10 +108,10 @@ Team draft 3/4 (epic #214, issue #217): pick timer, auto-pick, pause and undo. E
 
 **Rollback.** The app image can be rolled back freely. Rows with `undone_at` set are invisible to the previous version only through its own queries: it reads every `draft_pick` row, so an undone pick would show again there. Finish or cancel a draft with undone picks before rolling back, or delete the rows with `undone_at IS NOT NULL` by hand.
 
-**The timer needs a long-lived process.** The sweeper (once per second, `pg_try_advisory_xact_lock`) starts from `src/instrumentation.ts` in the Node server, like the SSE hub. It also resolves turns that expired during a deploy as soon as the new container is up. Expired turns are additionally resolved lazily on every pick, state read and stream connect, so a missing sweeper only delays an AFK captain's auto-pick until somebody looks at the draft. `GET /api/cron/draft-sweep` (bearer `CRON_SECRET`, same as the other cron routes) runs the same sweep and can be called from host cron as a backstop:
+**The timer needs a long-lived process.** The sweeper (once per second, `pg_try_advisory_xact_lock`) starts from `src/instrumentation.ts` in the Node server, like the SSE hub. It also resolves turns that expired during a deploy as soon as the new container is up. Expired turns are additionally resolved lazily on every pick, state read and stream connect, so a missing sweeper only delays an AFK captain's auto-pick until somebody looks at the draft. `GET /api/cron/draft-sweep` (bearer `CRON_SECRET`, same as the other cron routes) runs the same sweep and can be added as a Coolify scheduled task (on the `app` service, like the unlock task) as a backstop:
 
 ```bash
-curl --fail -H "Authorization: Bearer $CRON_SECRET" http://127.0.0.1:3000/api/cron/draft-sweep
+sh -c 'wget -qO- --header "Authorization: Bearer $CRON_SECRET" http://127.0.0.1:3000/api/cron/draft-sweep'
 ```
 
 ## Team draft Discord rollout (migration `0043_team_draft_discord`)
@@ -460,17 +159,17 @@ RBAC 8/8 drops `api_keys.key` after one release; before that, run the first quer
 
 **Sessions.** The JWT is now only a pointer to the user (id and issue time). On every request the user row is read by primary key (one lookup, memoised per request): a deleted account, or a token older than `session_revoked_at`, is rejected and its cookie cleared; the `runescapeName` in the session comes from the database, not from the token or from `useSession().update()`. The lifetime is explicit (30 days, extended at most once a day). Existing sessions stay valid. Setting a user's `session_revoked_at = now()` signs them out everywhere; the profile settings page has a button for it.
 
-**Rate limits and the proxy.** Limits are in `src/lib/rate-limit-policies.ts`. They assume **one app instance** (decision 9 of #183): counters live in process memory and reset on restart. For a client IP the app trusts only the **last** entry of `X-Forwarded-For`, i.e. the address the host nginx appended (`proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`, as in `docs/PRODUCTION-SETUP.md`). If nginx is ever configured differently, or another proxy sits in front of it, anonymous limits (sign-in, sign-up, `/api/runelite/auth`, invite lookups) apply per proxy address instead of per client.
+**Rate limits and the proxy.** Limits are in `src/lib/rate-limit-policies.ts`. They assume **one app instance** (decision 9 of #183): counters live in process memory and reset on restart. For a client IP the app trusts only the **last** entry of `X-Forwarded-For`, i.e. the address the reverse proxy (Coolify's Traefik, see `docs/COOLIFY.md`) appended. If another proxy (a CDN, for example) is ever put in front of it, anonymous limits (sign-in, sign-up, `/api/runelite/auth`, invite lookups) apply per proxy address instead of per client.
 
-**Content-Security-Policy.** `X-Content-Type-Options: nosniff` and `Referrer-Policy: strict-origin-when-cross-origin` are sent on every response. The CSP ships as `Content-Security-Policy-Report-Only` by default because it was not verified against every page of the running app. Browse the main pages with the browser console open; when it shows no violations set `CSP_MODE=enforce` in the server `.env` (GitHub secret `CSP_MODE`) and restart the container, no rebuild needed. `CSP_MODE=off` removes the header.
+**Content-Security-Policy.** `X-Content-Type-Options: nosniff` and `Referrer-Policy: strict-origin-when-cross-origin` are sent on every response. The CSP ships as `Content-Security-Policy-Report-Only` by default because it was not verified against every page of the running app. Browse the main pages with the browser console open; when it shows no violations set `CSP_MODE=enforce` in the environment variables of the Coolify resource and restart it, no rebuild needed. `CSP_MODE=off` removes the header.
 
-**Rollback of the schema** is not needed and not offered: the new columns are ignored by the previous app. To undo the data effects only, restore the pre-deploy backup (`scripts/restore-db.sh`).
+**Rollback of the schema** is not needed and not offered: the new columns are ignored by the previous app. To undo the data effects only, restore the pre-deploy backup (`docs/COOLIFY.md`).
 
 ## RBAC 8/8 rollout (migration `0045_rbac_contract`)
 
 Phase 8 of the RBAC consolidation (epic #183, issue #191): the **contract** phase.
 
-> **Do not deploy this release until RBAC 2/8 to 7/8 (migrations 0038 to 0040 and the apps that go with them) have been running in production for at least one release.** Migrations run before the app swap and a rollback does not revert the database, so this migration removes things the previous app version still relies on. Deploy it as a release of its own, with a fresh pre-deploy backup (the deploy workflow takes one), and only after the "Before deploying" checks below are clean.
+> **Do not deploy this release until RBAC 2/8 to 7/8 (migrations 0038 to 0040 and the apps that go with them) have been running in production for at least one release.** Migrations run before the app swap and a rollback does not revert the database, so this migration removes things the previous app version still relies on. Deploy it as a release of its own, with a fresh pre-deploy backup (the production deploy workflow takes one), and only after the "Before deploying" checks below are clean.
 
 | Part | Effect |
 | ---- | ------ |
@@ -480,7 +179,7 @@ Phase 8 of the RBAC consolidation (epic #183, issue #191): the **contract** phas
 | `clan_invites.created_by` | `DROP NOT NULL`. The foreign key already said `ON DELETE SET NULL`, so deleting the user who created an invite failed; the invite now survives its creator (the UI shows "Unknown"). `discord_webhooks.created_by` gets the same treatment (it was `NOT NULL ... ON DELETE CASCADE`, so the Event's webhook vanished with its creator): nullable, foreign key `ON DELETE SET NULL`. The previous app version always writes it and never reads it, so it tolerates the change. |
 | `user_role` enum | `DROP TYPE IF EXISTS` (no column uses it). Skipped with a `NOTICE` if something still depends on it. |
 
-Every statement is idempotent: running `migrate.yml` again is a no-op. A step whose precondition is not met is skipped with a `NOTICE`, never aborts the deploy; the verification queries then report it.
+Every statement is idempotent: running it again (redeploying the same tag) is a no-op. A step whose precondition is not met is skipped with a `NOTICE`, never aborts the deploy; the verification queries then report it.
 
 **Before deploying** (on a restored production backup, and again on production):
 
@@ -507,44 +206,8 @@ The `UPDATE` above is the same backfill the migration runs (without the duplicat
 
 - The app of this release needs the schema of 0045 (it no longer reads `api_keys.key` and always writes `team_members.event_id`). It does not run correctly on a database before 0038.
 - **Rolling the app image back after 0045** to the RBAC 2/8 to 7/8 versions works: they write `event_id` and hash API keys. The one rough edge: the RBAC 7/8 app falls back to a query on the dropped `key` column when a key is not found by its hash, so an unknown or mistyped key makes that query fail (a 401 or a 500, depending on the route) instead of answering "unknown"; every real key still works. Rolling back to a version older than RBAC 2/8 does **not** work (it inserts `team_members` without `event_id`, which is now rejected, and writes `api_keys.key`).
-- The database is not reverted by an app rollback. To undo the data effects, restore the pre-deploy backup (`scripts/restore-db.sh`).
+- The database is not reverted by an app rollback. To undo the data effects, restore the pre-deploy backup (`docs/COOLIFY.md`).
 
 **The creator shortcut is gone.** An Event's creator holds exactly the role of their participant row (`admin`, guaranteed by Event creation, by migrations 0038 and 0045, by the owner rules in `src/server/authz/membership.ts`, and monitored daily by the `creator_without_participant_row` and `creator_role_conflicts` checks of the reconciliation job). A creator without an admin row would see the Event on the dashboard but cannot act in it, so treat a finding of those two checks as an incident and repair it with `changeRole`/the SQL above. The ownership pointer (`events.creator_id`, `isOwner`) is unchanged.
 
 **Lint guard rails.** `npm run lint` now fails on role string comparisons outside `src/lib/authz` and `src/server/authz`, and on user relations without `columns` in Drizzle `with:` queries (`eslint.config.mjs`).
-
----
-
-## Need Help?
-
-1. Check logs: `docker compose logs`
-2. Verify database connection: `docker compose exec postgres psql -U postgres`
-3. Review PostgreSQL logs: `docker compose logs postgres`
-4. Check disk space: `df -h`
-
----
-
-## Quick Reference
-
-### Useful Commands
-
-```bash
-# Backup database (old server)
-./scripts/backup-old-db.sh
-
-# Import database (new server)
-./scripts/import-db.sh backups/file.sql.gz
-
-# Access database shell
-docker compose exec postgres psql -U postgres -d bingoscape
-
-# List all tables
-docker compose exec postgres psql -U postgres -d bingoscape -c '\dt'
-
-# Check database size
-docker compose exec postgres psql -U postgres -d bingoscape -c "
-  SELECT pg_size_pretty(pg_database_size('bingoscape'));"
-
-# Restart all services
-docker compose restart
-```

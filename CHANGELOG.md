@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+
+- **Old deploy stack (#270).** After the move to Coolify: the SSH deploy and migrate workflows (`deploy.yml`, `migrate.yml`), `docker-compose.yml`, and the host scripts for deploys, backups, restores, backup verification and the unlock and RBAC reconcile crons. `docs/PRODUCTION-SETUP.md` is folded into `docs/COOLIFY.md` (proxy, live draft check, backups, restore and a restore-test runbook); `docs/DEBIAN-USER-SETUP.md` is gone. `docs/GITHUB-ACTIONS.md`, `docs/GITHUB-SECRETS.md`, `README.md` and `AGENTS.md` describe the Coolify workflows.
+
 ## [1.2.0] - 2026-12-03
 
 ### Added

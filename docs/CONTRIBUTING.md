@@ -51,9 +51,9 @@ This guide covers how to set up the project, the conventions to follow, and how 
    # Option A: local PostgreSQL
    createdb bingoscape
 
-   # Option B: only the postgres service from docker-compose.yml
-   # (user postgres, password postgres, database bingoscape)
-   docker compose up -d postgres
+   # Option B: a PostgreSQL container named bingoscape-next-postgres
+   # (reads DATABASE_URL from .env)
+   ./start-database.sh
 
    npm run db:migrate
    ```
@@ -213,7 +213,7 @@ Types in use: `feat`, `fix`, `docs`, `test`, `perf`, `refactor`, `chore`. Scopes
 
 ### Pull requests
 
-CI (`.github/workflows/ci-cd.yml`) runs on every pull request to `main`: lint, `npx tsc --noEmit`, `npm test`, `docker compose config -q`, and a Docker build of the `runner` and `migrator` images. CI does not run the Playwright tests. Run them locally when your change affects user flows.
+CI (`.github/workflows/ci-cd.yml`) runs on every pull request to `main`: lint, `npx tsc --noEmit`, `npm test`, and a Docker build of the `runner` and `migrator` images. CI does not run the Playwright tests. Run them locally when your change affects user flows.
 
 Before opening a pull request, run:
 
@@ -299,7 +299,7 @@ Rules:
 
 - Change databases with `npm run db:migrate` only. There is no `db:push` script: `drizzle-kit push` can drop data and fails on a migrated database.
 - Migrations run on every deploy, before the new app version starts. A rollback restores the previous app image but does not revert the database. A migration must therefore stay compatible with the previous app version: add columns and tables first, and remove or rename them in a later release.
-- Take a backup before risky data changes (`./scripts/backup-db.sh`). Details are in the Database section of the [README](../README.md#database).
+- Production deploys take a database backup first. Before other risky data changes, take one by hand in Coolify. Details are in [COOLIFY.md](./COOLIFY.md).
 - Wrap mutations in `db.transaction()`. Financial operations (buy-ins, donations) always use transactions.
 
 ## Documentation
