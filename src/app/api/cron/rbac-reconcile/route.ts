@@ -6,14 +6,15 @@ import { reconcileRbac } from "@/server/authz/reconciliation"
 export const dynamic = "force-dynamic" // Never cached
 
 /**
- * Daily RBAC reconciliation (RBAC 3/8, #186). Called by host cron through
- * `scripts/rbac-reconcile.sh`, with the same `CRON_SECRET` bearer token as
+ * Daily RBAC reconciliation (RBAC 3/8, #186). Called by the production
+ * `rbac-reconcile` scheduled task in Coolify (docs/COOLIFY.md), with the same
+ * `CRON_SECRET` bearer token as
  * `/api/cron/unlock`. Runs the verification queries of
  * `src/server/authz/verification.ts` and answers
  *
  * - 200 `{ ok: true, ... }` when no check with severity "error" found anything,
- * - 500 `{ ok: false, failures: [...] }` otherwise (so `curl --fail` and the
- *   cron script notice), with the first rows of every finding,
+ * - 500 `{ ok: false, failures: [...] }` otherwise (so the scheduled task
+ *   fails and Coolify alerts), with the first rows of every finding,
  * - 401 without the secret (fail closed while `CRON_SECRET` is unset).
  */
 export async function GET(request: Request) {

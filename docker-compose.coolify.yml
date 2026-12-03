@@ -20,9 +20,6 @@
 #   the `app` service in the Coolify UI to port 3000.
 # - The database is a separate Coolify PostgreSQL resource. Turn on "Connect to
 #   Predefined Network" on this resource so DATABASE_URL can reach it.
-#
-# The old stack (docker-compose.yml, scripts/deploy.sh) stays until the
-# cleanup after the cutover.
 # =============================================================================
 
 services:

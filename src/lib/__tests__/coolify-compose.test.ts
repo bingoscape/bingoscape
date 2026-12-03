@@ -109,15 +109,4 @@ describe("docker-compose.coolify.yml", () => {
     expect(app.environment?.NEXTAUTH_SECRET).toBe("${NEXTAUTH_SECRET:?}")
     expect(app.environment?.CRON_SECRET).toBe("${CRON_SECRET:?}")
   })
-
-  it("passes every variable the existing stack gives the app", () => {
-    const legacy = parse(
-      fs.readFileSync(
-        path.resolve(__dirname, "../../../docker-compose.yml"),
-        "utf8"
-      )
-    ) as { services: { app: ComposeService } }
-    const legacyKeys = Object.keys(legacy.services.app.environment ?? {})
-    expect(Object.keys(app.environment ?? {}).sort()).toEqual(legacyKeys.sort())
-  })
 })

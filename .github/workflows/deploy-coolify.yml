@@ -4,7 +4,6 @@ name: Deploy to Production (Coolify)
 # production on Coolify (#270). Takes a database backup first and waits for it.
 # Runs by hand, and on every published (non-pre) release: v1.2.3 deploys the
 # image 1.2.3 once CI/CD has published it for the tag.
-# The SSH deploy (deploy.yml) stays for the old stack until the cleanup.
 on:
   workflow_dispatch:
     inputs:
