@@ -86,16 +86,17 @@ notifies Discord.
 The workflows read these from the `staging` and `production` environments
 (Settings > Environments):
 
-| Name                  | Kind     | staging | production | Value                                                   |
-| --------------------- | -------- | ------- | ---------- | ------------------------------------------------------- |
-| `COOLIFY_URL`         | variable | yes     | yes        | `https://coolify.bingoscape.org`                        |
-| `COOLIFY_APP_UUID`    | variable | yes     | yes        | UUID of that environment's compose resource             |
-| `COOLIFY_DB_UUID`     | variable |         | yes        | UUID of the production database                         |
-| `COOLIFY_BACKUP_UUID` | variable |         | yes        | UUID of the production database's backup                |
-| `COOLIFY_TOKEN`       | secret   | yes     | yes        | Coolify API token, **write** and **deploy** permissions |
+| Name                  | Kind     | staging | production | Value                                                             |
+| --------------------- | -------- | ------- | ---------- | ----------------------------------------------------------------- |
+| `COOLIFY_URL`         | variable | yes     | yes        | `https://coolify.bingoscape.org`                                  |
+| `COOLIFY_APP_UUID`    | variable | yes     | yes        | UUID of that environment's compose resource                       |
+| `COOLIFY_DB_UUID`     | variable |         | yes        | UUID of the production database                                   |
+| `COOLIFY_BACKUP_UUID` | variable |         | yes        | UUID of the production database's backup                          |
+| `COOLIFY_TOKEN`       | secret   | yes     | yes        | Coolify API token, **read**, **write** and **deploy** permissions |
 
-The token needs **write** to set `IMAGE_TAG` and **deploy** to start the
-deployment and the backup. It does not need read:sensitive or root.
+The token needs **read** to follow the deployment and the backup, **write**
+to set `IMAGE_TAG` and **deploy** to start the deployment and the backup. It
+does not need read:sensitive or root.
 
 ## Deploying
 
