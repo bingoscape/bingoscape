@@ -109,4 +109,8 @@ describe("docker-compose.coolify.yml", () => {
     expect(app.environment?.NEXTAUTH_SECRET).toBe("${NEXTAUTH_SECRET:?}")
     expect(app.environment?.CRON_SECRET).toBe("${CRON_SECRET:?}")
   })
+
+  it("passes NOINDEX through, off unless the environment sets it", () => {
+    expect(app.environment?.NOINDEX).toBe("${NOINDEX:-}")
+  })
 })

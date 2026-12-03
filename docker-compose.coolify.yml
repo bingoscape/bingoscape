@@ -71,6 +71,8 @@ services:
       OSRS_WIKI_CONTACT_EMAIL: ${OSRS_WIKI_CONTACT_EMAIL:-}
       OSRS_IMAGE_PROXY: ${OSRS_IMAGE_PROXY:-}
       OSRS_IMAGE_CACHE_DIR: /app/data/osrs-images
+      # Staging only: 1 keeps search engines out (X-Robots-Tag, robots.txt)
+      NOINDEX: ${NOINDEX:-}
 
       SKIP_ENV_VALIDATION: "1"
     volumes:
