@@ -15,7 +15,7 @@
 #
 # Environment:
 #   COOLIFY_URL         required  e.g. https://coolify.bingoscape.org
-#   COOLIFY_TOKEN       required  API token with the write and deploy permissions
+#   COOLIFY_TOKEN       required  API token with the read, write and deploy permissions
 #   COOLIFY_APP_UUID    required  UUID of the environment's compose resource
 #   IMAGE_TAG           required  sha-<short> or a release tag (never main/latest)
 #   COOLIFY_DB_UUID     optional  with COOLIFY_BACKUP_UUID: back up before deploying
@@ -30,6 +30,7 @@ DEPLOY_TIMEOUT="${DEPLOY_TIMEOUT:-900}"
 BACKUP_TIMEOUT="${BACKUP_TIMEOUT:-900}"
 API="${COOLIFY_URL%/}/api/v1"
 POLL_SECONDS=5
+TOKEN_HINT="Coolify refused the token: it needs the read, write and deploy permissions."
 
 log() { printf '[coolify-deploy %s] %s\n' "$(date -u +%H:%M:%S)" "$*" >&2; }
 die() { log "ERROR: $*"; exit 1; }
@@ -49,7 +50,8 @@ HEADERS="$(umask 077 && mktemp)"
 trap 'rm -f "$HEADERS"' EXIT
 printf 'Authorization: Bearer %s\nAccept: application/json\n' "$COOLIFY_TOKEN" > "$HEADERS"
 
-# api METHOD PATH [JSON]: prints the response body, fails on a non-2xx answer.
+# api METHOD PATH [JSON]: prints the response body. Fails on a non-2xx answer:
+# 2 for 401/403 (wrong token or missing permission, retrying cannot help), else 1.
 api() {
     local method="$1" path="$2" body="${3:-}" out code
     out="$(mktemp)"
@@ -61,6 +63,7 @@ api() {
     if [[ "$code" != 2* ]]; then
         log "$method $path answered $code: $(head -c 500 "$out")"
         rm -f "$out"
+        [[ "$code" == 401 || "$code" == 403 ]] && return 2
         return 1
     fi
     cat "$out"
@@ -70,7 +73,8 @@ api() {
 backup_now() {
     local path="/databases/$COOLIFY_DB_UUID/backups/$COOLIFY_BACKUP_UUID"
     local before deadline latest status
-    before="$(api GET "$path/executions" | jq -r '[.executions[].uuid] | join(" ")')"
+    before="$(api GET "$path/executions" | jq -r '[.executions[].uuid] | join(" ")')" ||
+        { [ $? -eq 2 ] && die "$TOKEN_HINT"; die "Could not read the backups"; }
     log "Starting a database backup"
     api PATCH "$path" '{"backup_now":true}' > /dev/null || die "Could not start the backup"
 
@@ -79,7 +83,7 @@ backup_now() {
         sleep "$POLL_SECONDS"
         # The newest execution that was not there before this deploy.
         latest="$(api GET "$path/executions" | jq -c --arg before "$before" \
-            '[.executions[] | select(.uuid as $u | ($before | split(" ") | index($u)) | not)] | sort_by(.created_at) | last // empty')" || continue
+            '[.executions[] | select(.uuid as $u | ($before | split(" ") | index($u)) | not)] | sort_by(.created_at) | last // empty')" || { [ $? -eq 2 ] && die "$TOKEN_HINT"; continue; }
         [ -n "$latest" ] || continue
         status="$(jq -r '.status' <<< "$latest")"
         case "$status" in
@@ -109,7 +113,7 @@ log "Deployment $deployment"
 deadline=$((SECONDS + DEPLOY_TIMEOUT))
 while [ "$SECONDS" -lt "$deadline" ]; do
     sleep "$POLL_SECONDS"
-    status="$(api GET "/deployments/$deployment" | jq -r '.status')" || continue
+    status="$(api GET "/deployments/$deployment" | jq -r '.status')" || { [ $? -eq 2 ] && die "$TOKEN_HINT"; continue; }
     case "$status" in
         finished) log "Deployed $IMAGE_TAG"; exit 0 ;;
         failed | cancelled-by-user | skipped) die "Deployment ended with status '$status'; see the Coolify deployment log." ;;
