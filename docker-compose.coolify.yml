@@ -1,0 +1,87 @@
+# =============================================================================
+# Bingoscape on Coolify (#270)
+# =============================================================================
+# One file for both environments (production and staging). Each environment is
+# its own Coolify "Docker Compose" resource that reads this file from git;
+# Coolify builds nothing, it pulls the images CI published to GHCR.
+#
+# Per environment, everything below comes from the resource's environment
+# variables in Coolify (see docs/COOLIFY.md). This file holds no secrets.
+#
+# - IMAGE_TAG selects both images. Deploys set it to an immutable tag
+#   (sha-<short> or a release), never `main`: Coolify only pulls an image it
+#   does not have yet, so a moving tag would keep the old image.
+# - `migrate` runs the migrations and exits; `app` only starts once it exited
+#   successfully, so a failed migration leaves the running app untouched.
+# - No ports are published: Coolify's proxy (Traefik) routes the domain set on
+#   the `app` service in the Coolify UI to port 3000.
+# - The database is a separate Coolify PostgreSQL resource. Turn on "Connect to
+#   Predefined Network" on this resource so DATABASE_URL can reach it.
+#
+# The old stack (docker-compose.yml, scripts/deploy.sh) stays until the
+# cleanup after the cutover.
+# =============================================================================
+
+services:
+  migrate:
+    image: ghcr.io/bingoscape/bingoscape-migrator:${IMAGE_TAG:?}
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?}
+    # One-shot: never restarted, and its exit is not an unhealthy resource.
+    restart: "no"
+    exclude_from_hc: true
+
+  app:
+    image: ghcr.io/bingoscape/bingoscape:${IMAGE_TAG:?}
+    user: "1001:1001"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "wget --no-verbose --tries=1 --spider http://127.0.0.1:3000/api/uptime || exit 1",
+        ]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?}
+
+      # Auth
+      NEXTAUTH_SECRET: ${NEXTAUTH_SECRET:?}
+      NEXTAUTH_URL: ${NEXTAUTH_URL:?}
+      DISCORD_CLIENT_ID: ${DISCORD_CLIENT_ID:?}
+      DISCORD_CLIENT_SECRET: ${DISCORD_CLIENT_SECRET:?}
+      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
+      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+
+      # Application
+      # No default: an unset list means nobody is a super admin
+      SUPER_ADMIN_EMAILS: ${SUPER_ADMIN_EMAILS:-}
+      NODE_ENV: production
+      CRON_SECRET: ${CRON_SECRET:?}
+      RBAC_READ_POLICY: ${RBAC_READ_POLICY:-}
+      CSP_MODE: ${CSP_MODE:-}
+      NEXT_SERVER_ACTIONS_ENCRYPTION_KEY: ${NEXT_SERVER_ACTIONS_ENCRYPTION_KEY:-}
+      OSRS_WIKI_CONTACT_EMAIL: ${OSRS_WIKI_CONTACT_EMAIL:-}
+      OSRS_IMAGE_PROXY: ${OSRS_IMAGE_PROXY:-}
+      OSRS_IMAGE_CACHE_DIR: /app/data/osrs-images
+
+      SKIP_ENV_VALIDATION: "1"
+    volumes:
+      # Host directories per environment, e.g. /data/bingoscape/prod/uploads.
+      # Owned by uid 1001. The defaults point at a directory no environment
+      # uses, so a missing variable never mounts another environment's data.
+      - type: bind
+        source: ${HOST_UPLOADS_DIR:-/data/bingoscape/unset/uploads}
+        target: /app/public/uploads
+      # Regenerable, not backed up. Kept out of uploads: that route applies the
+      # submission-image access policy (docs/OSRS-IMAGE-CACHE.md).
+      - type: bind
+        source: ${HOST_OSRS_IMAGE_CACHE_DIR:-/data/bingoscape/unset/osrs-image-cache}
+        target: /app/data/osrs-images

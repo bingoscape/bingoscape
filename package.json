@@ -128,7 +128,8 @@
     "prettier-plugin-tailwindcss": "^0.8.1",
     "shadcn": "^3.5.0",
     "tailwindcss": "^4.3.3",
-    "typescript": "^7.0.2"
+    "typescript": "^7.0.2",
+    "yaml": "^2.9.0"
   },
   "ct3aMetadata": {
     "initVersion": "7.37.0"
