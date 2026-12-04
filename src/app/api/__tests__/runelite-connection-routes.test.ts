@@ -86,6 +86,19 @@ describe("POST /api/runelite/auth", () => {
     })
   })
 
+  it("tells the plugin that an API key is a deprecated credential", async () => {
+    const created = await createApiKeyForUser(fixture.memberAId, {
+      name: "auth legacy",
+    })
+
+    const response = await postAuth(authRequest(created.key))
+
+    expect((await response.json()).credential).toEqual({
+      kind: "api_key",
+      deprecated: true,
+    })
+  })
+
   it("says why a revoked key is refused", async () => {
     const created = await createApiKeyForUser(fixture.memberAId, {
       name: "auth revoked",

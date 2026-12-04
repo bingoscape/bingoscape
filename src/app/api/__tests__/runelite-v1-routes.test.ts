@@ -119,7 +119,11 @@ describe("GET /api/runelite/v1/me", () => {
       id: fixture.memberAId,
       runescapeName: "Iron Member",
     })
-    expect(body.credential).toMatchObject({ kind: "device", name: "My PC" })
+    expect(body.credential).toMatchObject({
+      kind: "device",
+      name: "My PC",
+      deprecated: false,
+    })
     expect(body.events).toContainEqual(
       expect.objectContaining({
         id: fixture.eventId,
@@ -128,7 +132,7 @@ describe("GET /api/runelite/v1/me", () => {
     )
   })
 
-  it("works with a legacy API key too", async () => {
+  it("works with a legacy API key too, marked deprecated", async () => {
     const key = await createApiKeyForUser(fixture.memberAId, { name: "legacy" })
 
     const response = await getMe(
@@ -140,6 +144,7 @@ describe("GET /api/runelite/v1/me", () => {
       kind: "api_key",
       id: key.id,
       name: "legacy",
+      deprecated: true,
     })
   })
 

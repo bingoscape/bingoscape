@@ -96,6 +96,8 @@ export async function GET(req: Request) {
         kind: key.kind,
         id: key.keyId,
         name: key.name,
+        // Legacy `bsn_` API keys still work; the plugin asks to link instead.
+        deprecated: key.kind === "api_key",
       },
       events: userEvents.map((event) => {
         const team = teamByEvent.get(event.id)

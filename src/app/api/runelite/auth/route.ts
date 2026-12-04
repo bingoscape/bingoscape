@@ -79,6 +79,8 @@ export async function POST(req: Request) {
         runescapeName: user.runescapeName,
         image: user.image,
       },
+      // Legacy `bsn_` API keys still work; the plugin asks to link instead.
+      credential: { kind: key.kind, deprecated: key.kind === "api_key" },
     })
   } catch (error) {
     logger.error({ error }, "Error verifying API key:", error)
