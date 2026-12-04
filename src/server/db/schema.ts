@@ -1429,6 +1429,114 @@ export const apiKeysRelations = relations(apiKeys, ({ one }) => ({
   }),
 }))
 
+/**
+ * A RuneLite client linked to a user through the device flow
+ * (`/api/runelite/v1/device/*`). It holds the access and refresh tokens
+ * (`device_tokens`); revoking it ends every token. `rsn` and `account_hash`
+ * are what the plugin reported when the link was approved.
+ */
+export const pluginDevices = createTable(
+  "plugin_devices",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    name: varchar("name", { length: 100 }).notNull(),
+    rsn: varchar("rsn", { length: 12 }),
+    accountHash: varchar("account_hash", { length: 32 }),
+    scopes: text("scopes")
+      .array()
+      .notNull()
+      .default(sql`ARRAY['read','submit']::text[]`),
+    lastPluginVersion: varchar("last_plugin_version", { length: 32 }),
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    // `user` (revoked on the website) or `refresh_reuse` (a rotated refresh
+    // token was used again, so the token may have leaked).
+    revokedReason: varchar("revoked_reason", { length: 32 }),
+  },
+  (table) => ({
+    userIdx: index("plugin_devices_user_idx").on(table.userId),
+  })
+)
+
+/**
+ * Tokens of a linked device, stored as SHA-256 hashes. `access` (`bsa_`) is
+ * short-lived; `refresh` (`bsr_`) is rotated on every use: `used_at` marks a
+ * spent refresh token, and presenting it again revokes the device.
+ */
+export const deviceTokens = createTable(
+  "device_tokens",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    deviceId: uuid("device_id")
+      .notNull()
+      .references(() => pluginDevices.id, { onDelete: "cascade" }),
+    kind: varchar("kind", { length: 16 }).$type<"access" | "refresh">().notNull(),
+    tokenHash: varchar("token_hash", { length: 64 }).notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    usedAt: timestamp("used_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => ({
+    tokenHashUnique: uniqueIndex("device_tokens_token_hash_unique").on(
+      table.tokenHash
+    ),
+    deviceIdx: index("device_tokens_device_idx").on(table.deviceId),
+  })
+)
+
+/**
+ * One device-flow sign-in attempt (OAuth 2.0 Device Authorization Grant
+ * style): the plugin holds the device code (stored hashed), the user types the
+ * user code on the website and approves or denies. `status` is `pending`,
+ * `approved`, `denied` or `consumed` (tokens issued); expired rows are
+ * pending rows past `expires_at`.
+ */
+export const deviceAuthorizations = createTable(
+  "device_authorizations",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    deviceCodeHash: varchar("device_code_hash", { length: 64 }).notNull(),
+    userCode: varchar("user_code", { length: 16 }).notNull(),
+    status: varchar("status", { length: 16 })
+      .$type<"pending" | "approved" | "denied" | "consumed">()
+      .notNull()
+      .default("pending"),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    intervalSeconds: integer("interval_seconds").notNull().default(5),
+    lastPolledAt: timestamp("last_polled_at", { withTimezone: true }),
+    deviceName: varchar("device_name", { length: 100 }),
+    requestedRsn: varchar("requested_rsn", { length: 12 }),
+    requestedAccountHash: varchar("requested_account_hash", { length: 32 }),
+    pluginVersion: varchar("plugin_version", { length: 32 }),
+    userId: uuid("user_id").references(() => users.id, {
+      onDelete: "cascade",
+    }),
+    deviceId: uuid("device_id").references(() => pluginDevices.id, {
+      onDelete: "set null",
+    }),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => ({
+    deviceCodeUnique: uniqueIndex("device_authorizations_device_code_unique").on(
+      table.deviceCodeHash
+    ),
+    userCodeUnique: uniqueIndex("device_authorizations_user_code_unique").on(
+      table.userCode
+    ),
+  })
+)
+
 export const discordWebhooks = createTable("discord_webhooks", {
   id: uuid("id").defaultRandom().primaryKey(),
   eventId: uuid("event_id")

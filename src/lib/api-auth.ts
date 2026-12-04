@@ -8,21 +8,34 @@ import {
   hashApiKey,
   type ApiKeyScope,
 } from "@/lib/api-key"
+import { isAccessToken } from "@/lib/device-link"
 import { db } from "@/server/db"
 import { apiKeys } from "@/server/db/schema"
+import { checkAccessToken } from "@/server/device-link"
 
 /** `apiKeys.lastUsed` is written at most this often per key. */
 export const LAST_USED_THROTTLE_MS = 60_000
 
 export interface AuthenticatedApiKey {
+  /** The API key id, or the device id for a device access token. */
   keyId: string
   userId: string
   name: string
   scopes: string[]
+  /** A legacy `bsn_` API key or a linked device's `bsa_` access token. */
+  kind: "api_key" | "device"
 }
 
-/** Why a key was refused. */
-export type ApiKeyRejection = "unknown" | "revoked" | "expired" | "scope"
+/**
+ * Why a key was refused. `token_expired` is an access token past its hour:
+ * the plugin refreshes it and retries.
+ */
+export type ApiKeyRejection =
+  | "unknown"
+  | "revoked"
+  | "expired"
+  | "scope"
+  | "token_expired"
 
 /** Why a request was refused: a key rejection, or no key at all. */
 export type ApiRequestRejection = ApiKeyRejection | "missing"
@@ -34,6 +47,7 @@ export const API_KEY_REJECTION_CODES = {
   revoked: "key_revoked",
   expired: "key_expired",
   scope: "key_missing_scope",
+  token_expired: "token_expired",
 } as const satisfies Record<ApiRequestRejection, string>
 
 const API_KEY_REJECTION_MESSAGES: Record<ApiRequestRejection, string> = {
@@ -42,6 +56,7 @@ const API_KEY_REJECTION_MESSAGES: Record<ApiRequestRejection, string> = {
   revoked: "This API key has been revoked",
   expired: "This API key has expired",
   scope: "This API key is not allowed to do this (read-only key)",
+  token_expired: "The access token has expired; refresh it",
 }
 
 /** Header the RuneLite plugin sends with its version. */
@@ -64,7 +79,8 @@ const KEY_COLUMNS = {
 } as const
 
 /**
- * Checks a plaintext API key: looked up by its SHA-256 hash (the plaintext is
+ * Checks a plaintext API key, or a device access token (`bsa_`, see
+ * `checkAccessToken`). A key is looked up by its SHA-256 hash (the plaintext is
  * never stored), then revocation, expiry and the required scope are checked.
  * `lastUsed` is stamped at most once per throttle window; a changed
  * `pluginVersion` is recorded right away.
@@ -73,6 +89,7 @@ export async function checkApiKey(
   plaintext: string,
   options: { scope?: ApiKeyScope; now?: Date; pluginVersion?: string | null } = {}
 ): Promise<ApiKeyCheck> {
+  if (isAccessToken(plaintext)) return checkAccessToken(plaintext, options)
   const now = options.now ?? new Date()
 
   const [row] = await db
@@ -122,6 +139,7 @@ export async function checkApiKey(
       userId: row.userId,
       name: row.name,
       scopes: row.scopes,
+      kind: "api_key",
     },
   }
 }

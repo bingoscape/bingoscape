@@ -44,6 +44,14 @@ export const RATE_LIMITS = {
   wikiImageSearch: { limit: 20, windowMs: MINUTE },
   /** `POST /api/runelite/auth` (unauthenticated key check), per client IP. */
   runeliteAuth: { limit: 30, windowMs: MINUTE },
+  /** `POST /api/runelite/v1/device/code` (starting a device link), per client IP. */
+  runeliteDeviceCode: { limit: 10, windowMs: MINUTE },
+  /**
+   * `POST /api/runelite/v1/device/token` and `/refresh`, per client IP. A
+   * plugin polls every 5 seconds while it waits (12 a minute); a whole
+   * household behind one address stays below this.
+   */
+  runeliteDeviceToken: { limit: 60, windowMs: MINUTE },
   /**
    * Draft picks (`makePick`, `forcePick`), per user. A captain picks once per
    * turn; this only stops a script from hammering the row lock.
