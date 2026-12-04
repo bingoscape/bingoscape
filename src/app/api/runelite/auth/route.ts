@@ -2,6 +2,7 @@ import { logger } from "@/lib/logger"
 import {
   API_KEY_REJECTION_CODES,
   checkApiKey,
+  pluginUpdateRequiredResponse,
   pluginVersionOf,
 } from "@/lib/api-auth"
 import { limitRequest } from "@/server/rate-limit"
@@ -16,6 +17,8 @@ export async function POST(req: Request) {
   // Unauthenticated by nature, so limited per client IP (stops key guessing).
   const limited = await limitRequest("runeliteAuth", req)
   if (limited) return limited
+  const outdated = pluginUpdateRequiredResponse(req, { valid: false })
+  if (outdated) return outdated
 
   try {
     // Parse request body
@@ -59,7 +62,11 @@ export async function POST(req: Request) {
 
     if (!user) {
       return NextResponse.json(
-        { valid: false, reason: "unknown", code: API_KEY_REJECTION_CODES.unknown },
+        {
+          valid: false,
+          reason: "unknown",
+          code: API_KEY_REJECTION_CODES.unknown,
+        },
         { status: 401 }
       )
     }

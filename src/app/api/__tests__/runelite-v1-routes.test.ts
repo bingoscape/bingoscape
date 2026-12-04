@@ -68,7 +68,9 @@ function post(path: string, body: unknown) {
 
 async function linkDevice(userId: string): Promise<string> {
   const started = await (
-    await postCode(post("/api/runelite/v1/device/code", { deviceName: "My PC" }))
+    await postCode(
+      post("/api/runelite/v1/device/code", { deviceName: "My PC" })
+    )
   ).json()
   session.mockResolvedValue({ user: { id: userId } })
   await approveDeviceLink({ userCode: started.userCode })
@@ -92,7 +94,13 @@ describe("GET /api/runelite/v1/meta", () => {
     expect(await response.json()).toEqual({
       apiVersion: 1,
       minPluginVersion: expect.stringMatching(/^\d+\.\d+\.\d+$/),
-      features: { deviceLink: true, feed: true, stream: true },
+      minPluginVersionEnforced: false,
+      features: {
+        deviceLink: true,
+        feed: true,
+        stream: true,
+        deviceRevoke: true,
+      },
     })
   })
 })

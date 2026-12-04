@@ -9,6 +9,10 @@ import {
   type ApiKeyScope,
 } from "@/lib/api-key"
 import { isAccessToken } from "@/lib/device-link"
+import {
+  isPluginVersionOutdated,
+  runeliteVersionPolicy,
+} from "@/lib/runelite-api"
 import { db } from "@/server/db"
 import { apiKeys } from "@/server/db/schema"
 import { checkAccessToken } from "@/server/device-link"
@@ -87,7 +91,11 @@ const KEY_COLUMNS = {
  */
 export async function checkApiKey(
   plaintext: string,
-  options: { scope?: ApiKeyScope; now?: Date; pluginVersion?: string | null } = {}
+  options: {
+    scope?: ApiKeyScope
+    now?: Date
+    pluginVersion?: string | null
+  } = {}
 ): Promise<ApiKeyCheck> {
   if (isAccessToken(plaintext)) return checkAccessToken(plaintext, options)
   const now = options.now ?? new Date()
@@ -190,9 +198,40 @@ export function apiKeyRejectionResponse(
   )
 }
 
+/** The `code` of a 426 answer to a plugin older than the minimum version. */
+export const PLUGIN_UPDATE_REQUIRED_CODE = "plugin_update_required"
+
+/**
+ * The 426 answer for a plugin older than `RUNELITE_MIN_PLUGIN_VERSION`, or
+ * null. Only while `RUNELITE_ENFORCE_MIN_PLUGIN_VERSION` is on, and only for
+ * requests that announce a plugin version (scripts send none). `extra` is
+ * merged into the body (`/auth` adds `valid: false`).
+ */
+export function pluginUpdateRequiredResponse(
+  req: Request,
+  extra: Record<string, unknown> = {}
+): NextResponse | null {
+  const policy = runeliteVersionPolicy()
+  if (!policy.enforced) return null
+  const version = pluginVersionOf(req)
+  if (!version || !isPluginVersionOutdated(version, policy.minPluginVersion)) {
+    return null
+  }
+  return NextResponse.json(
+    {
+      ...extra,
+      error: `This version of the BingoScape plugin is too old. Update it to ${policy.minPluginVersion} or newer.`,
+      code: PLUGIN_UPDATE_REQUIRED_CODE,
+      minPluginVersion: policy.minPluginVersion,
+    },
+    { status: 426 }
+  )
+}
+
 /**
  * The owner of the request's API key, or the response to send when the key is
- * refused. An unexpected error answers like an unknown key (and is logged).
+ * refused or the plugin is too old (`pluginUpdateRequiredResponse`). An
+ * unexpected error answers like an unknown key (and is logged).
  */
 export async function requireApiKey(
   req: Request,
@@ -200,6 +239,8 @@ export async function requireApiKey(
 ): Promise<
   { userId: string; key: AuthenticatedApiKey } | { response: NextResponse }
 > {
+  const outdated = pluginUpdateRequiredResponse(req)
+  if (outdated) return { response: outdated }
   try {
     const check = await authenticateApiRequest(req, scope)
     if (check.ok) return { userId: check.key.userId, key: check.key }

@@ -70,11 +70,12 @@ deploys.
 | `ENV_BANNER`                                 | test: `TEST`, staging: `STAGING`, production: unset. Shows a banner with the label, branch and commit (`GIT_REF`, `GIT_SHA`, baked into the image by CI) |
 | `ALLOW_DB_RESET`                             | **test only**: `1`. Lets the migrator reset the database (see [Test environment](#test-environment)). Never set it on staging or production |
 | `RESET_DB`                                   | test only; `0` at rest. A deploy to test with the reset sets it to `1` and back to `0` when it ends                                         |
-| optional                                     | `GITHUB_*`, `GOOGLE_*`, `RBAC_READ_POLICY`, `CSP_MODE`, `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY`, `OSRS_WIKI_CONTACT_EMAIL`, `OSRS_IMAGE_PROXY` |
+| optional                                     | `GITHUB_*`, `GOOGLE_*`, `RBAC_READ_POLICY`, `CSP_MODE`, `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY`, `OSRS_WIKI_CONTACT_EMAIL`, `OSRS_IMAGE_PROXY`, `RUNELITE_MIN_PLUGIN_VERSION`, `RUNELITE_ENFORCE_MIN_PLUGIN_VERSION` |
 
 What each variable does is in the Configuration section of the
 [README](../README.md#configuration). `NOINDEX`, `ENV_BANNER`, `CSP_MODE`,
-`RBAC_READ_POLICY` and `OSRS_IMAGE_PROXY` are read at runtime: change them in
+`RBAC_READ_POLICY`, `OSRS_IMAGE_PROXY` and the two `RUNELITE_*` plugin
+version variables (see `.env.example`) are read at runtime: change them in
 Coolify and restart the resource, no new image needed. Set
 `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY` (`openssl rand -base64 32`), or open
 browser tabs break after every deploy.
