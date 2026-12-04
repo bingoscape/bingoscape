@@ -128,15 +128,33 @@ default. The app relies on both:
   a `: heartbeat` line every 15 s, each as it happens. If everything arrives in
   one burst after a long wait, something buffers.
 
+- **Live RuneLite feed.** The plugin keeps `GET /api/runelite/v1/stream` open
+  (Server-Sent Events, same headers, heartbeat and 5-minute cap as the draft
+  stream). If a proxy buffers it, the plugin falls back to polling
+  `/api/runelite/v1/feed` after three failed streams. Check it with a plugin
+  credential:
+
+  ```bash
+  curl -N -H "Authorization: Bearer <bsn_ key or bsa_ token>" "https://bingoscape.org/api/runelite/v1/stream"
+  ```
+
+  You should see `event: ready` at once and a `: heartbeat` every 15 s.
+
 - **Client IP.** Rate limits trust only the last `X-Forwarded-For` entry, the
   address the proxy appended (`src/server/rate-limit.ts`). Putting another
   proxy or a CDN in front of Traefik changes that: anonymous limits would then
   apply per proxy address.
 
-**Database connections.** The draft stream uses one extra, permanent
-connection per app process for `LISTEN draft_events`. `LISTEN` needs a
+**Database connections.** The draft stream and the RuneLite stream each use
+one extra, permanent connection per app process (`LISTEN draft_events`,
+`LISTEN runelite_feed`; the latter is opened by the first RuneLite stream). `LISTEN` needs a
 session: it does not work through PgBouncer in transaction pooling mode, so
 `DATABASE_URL` points at Postgres directly.
+
+**Rate limits.** The RuneLite API limits (and uploads) count in the
+`rate_limit_counters` table, so they hold across restarts and instances.
+`RATE_LIMIT_STORE=memory` keeps them in process memory instead (the tests set
+it); the other limits are always in memory.
 
 ## Coolify settings
 
