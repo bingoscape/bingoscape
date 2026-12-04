@@ -5,7 +5,12 @@ import { z } from "zod"
 
 import { logger } from "@/lib/logger"
 import { getServerAuthSession } from "@/server/auth"
-import { decideDeviceLink } from "@/server/device-link"
+import {
+  decideDeviceLink,
+  deviceLinkStatusFor,
+  revokeDeviceForUser,
+  type DeviceLinkStatus,
+} from "@/server/device-link"
 
 type ActionResult = { success: boolean; error?: string }
 
@@ -55,4 +60,44 @@ export async function denyDeviceLink(input: {
   userCode: string
 }): Promise<ActionResult> {
   return decide(input, false)
+}
+
+/**
+ * Where the link with `userCode` stands, polled by the link page while it
+ * waits for the plugin. A link of another user reads as `not_found`.
+ */
+export async function deviceLinkStatus(input: {
+  userCode: string
+}): Promise<{ status: DeviceLinkStatus }> {
+  const session = await getServerAuthSession()
+  if (!session?.user || typeof input?.userCode !== "string") {
+    return { status: "not_found" }
+  }
+  try {
+    return { status: await deviceLinkStatusFor(session.user.id, input.userCode) }
+  } catch (error) {
+    logger.error({ error }, "Error reading a RuneLite device link status")
+    return { status: "not_found" }
+  }
+}
+
+const revokeSchema = z.object({ deviceId: z.string().uuid() })
+
+/** Unlinks one of the user's RuneLite devices; its tokens stop working at once. */
+export async function revokeDevice(input: {
+  deviceId: string
+}): Promise<ActionResult> {
+  const session = await getServerAuthSession()
+  if (!session?.user) return { success: false, error: "Unauthorized" }
+  const parsed = revokeSchema.safeParse(input)
+  if (!parsed.success) return { success: false, error: "Device not found" }
+  try {
+    const revoked = await revokeDeviceForUser(session.user.id, parsed.data.deviceId)
+    if (!revoked) return { success: false, error: "Device not found" }
+    revalidatePath("/profile/runelite")
+    return { success: true }
+  } catch (error) {
+    logger.error({ error }, "Error revoking a RuneLite device")
+    return { success: false, error: "Something went wrong. Please try again." }
+  }
 }

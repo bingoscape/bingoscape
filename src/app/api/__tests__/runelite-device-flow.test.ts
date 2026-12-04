@@ -14,7 +14,10 @@ import { GET as getEvents } from "@/app/api/runelite/events/route"
 import {
   approveDeviceLink,
   denyDeviceLink,
+  deviceLinkStatus,
+  revokeDevice,
 } from "@/app/actions/runelite-link"
+import { listDevicesForUser } from "@/server/device-link"
 import { getServerAuthSession } from "@/server/auth"
 import { db } from "@/server/db"
 import {
@@ -338,5 +341,66 @@ describe("POST /api/runelite/v1/device/refresh", () => {
 
     expect(response.status).toBe(400)
     expect(await response.json()).toMatchObject({ error: "invalid_grant" })
+  })
+})
+
+describe("the link page's live status", () => {
+  it("goes from waiting for the plugin to connected once the plugin took its tokens", async () => {
+    const { deviceCode, userCode } = await startLink()
+    signInAs(fixture.memberAId)
+    await approveDeviceLink({ userCode })
+
+    expect(await deviceLinkStatus({ userCode })).toEqual({ status: "approved" })
+    await pollToken(deviceCode)
+    expect(await deviceLinkStatus({ userCode })).toEqual({ status: "connected" })
+  })
+
+  it("does not tell another user about someone else's link", async () => {
+    const { userCode } = await startLink()
+    signInAs(fixture.memberAId)
+    await approveDeviceLink({ userCode })
+
+    signInAs(fixture.memberBId)
+    expect(await deviceLinkStatus({ userCode })).toEqual({ status: "not_found" })
+  })
+})
+
+describe("linked devices", () => {
+  it("lists the user's devices with their RSN, plugin version and last use", async () => {
+    const tokens = await linkDevice(fixture.leaderAId)
+
+    const devices = await listDevicesForUser(fixture.leaderAId)
+
+    expect(devices).toContainEqual(
+      expect.objectContaining({
+        id: tokens.device.id,
+        name: "RuneLite",
+        rsn: "Iron Member",
+        lastPluginVersion: "1.2.0",
+        revokedAt: null,
+      })
+    )
+  })
+
+  it("stops a device's tokens when the user revokes it", async () => {
+    const tokens = await linkDevice(fixture.memberAId)
+
+    expect(await revokeDevice({ deviceId: tokens.device.id })).toEqual({
+      success: true,
+    })
+
+    const response = await eventsWith(tokens.accessToken)
+    expect(await response.json()).toMatchObject({ code: "key_revoked" })
+    expect((await refresh(tokens.refreshToken)).status).toBe(400)
+  })
+
+  it("does not let a user revoke someone else's device", async () => {
+    const tokens = await linkDevice(fixture.memberAId)
+    signInAs(fixture.memberBId)
+
+    const result = await revokeDevice({ deviceId: tokens.device.id })
+
+    expect(result.success).toBe(false)
+    expect((await eventsWith(tokens.accessToken)).status).toBe(200)
   })
 })

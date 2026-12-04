@@ -1,6 +1,6 @@
 import "server-only"
 
-import { and, eq, isNull, lt, or, sql } from "drizzle-orm"
+import { and, desc, eq, isNull, lt, or, sql } from "drizzle-orm"
 
 import {
   ACCESS_TOKEN_TTL_SECONDS,
@@ -439,4 +439,94 @@ export async function checkAccessToken(
       kind: "device",
     },
   }
+}
+
+export type DeviceLinkStatus =
+  | "pending"
+  | "approved"
+  | "connected"
+  | "denied"
+  | "expired"
+  | "not_found"
+
+/**
+ * Where a link stands, for the page that approved it: `approved` waits for the
+ * plugin to pick up its tokens, `connected` means it did. A link decided by
+ * another user reads as `not_found`.
+ */
+export async function deviceLinkStatusFor(
+  userId: string,
+  userCodeInput: string,
+  now: Date = new Date()
+): Promise<DeviceLinkStatus> {
+  const userCode = normalizeUserCode(userCodeInput)
+  if (!userCode) return "not_found"
+  const [row] = await db
+    .select({
+      status: deviceAuthorizations.status,
+      userId: deviceAuthorizations.userId,
+      expiresAt: deviceAuthorizations.expiresAt,
+    })
+    .from(deviceAuthorizations)
+    .where(eq(deviceAuthorizations.userCode, userCode))
+    .limit(1)
+  if (!row) return "not_found"
+  if (row.status === "pending") {
+    return row.expiresAt <= now ? "expired" : "pending"
+  }
+  if (row.userId !== userId) return "not_found"
+  if (row.status === "consumed") return "connected"
+  if (row.status === "approved" && row.expiresAt <= now) return "expired"
+  return row.status
+}
+
+export interface LinkedDevice {
+  id: string
+  name: string
+  rsn: string | null
+  lastPluginVersion: string | null
+  lastUsedAt: Date | null
+  createdAt: Date
+  revokedAt: Date | null
+}
+
+/** The user's linked devices, newest first, revoked ones included. */
+export async function listDevicesForUser(userId: string): Promise<LinkedDevice[]> {
+  return db
+    .select({
+      id: pluginDevices.id,
+      name: pluginDevices.name,
+      rsn: pluginDevices.rsn,
+      lastPluginVersion: pluginDevices.lastPluginVersion,
+      lastUsedAt: pluginDevices.lastUsedAt,
+      createdAt: pluginDevices.createdAt,
+      revokedAt: pluginDevices.revokedAt,
+    })
+    .from(pluginDevices)
+    .where(eq(pluginDevices.userId, userId))
+    .orderBy(desc(pluginDevices.createdAt))
+}
+
+/** Revokes one of the user's devices. False when it is not theirs. */
+export async function revokeDeviceForUser(
+  userId: string,
+  deviceId: string,
+  now: Date = new Date()
+): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    const [row] = await tx
+      .select({ id: pluginDevices.id, revokedAt: pluginDevices.revokedAt })
+      .from(pluginDevices)
+      .where(and(eq(pluginDevices.id, deviceId), eq(pluginDevices.userId, userId)))
+      .for("update")
+      .limit(1)
+    if (!row) return false
+    if (!row.revokedAt) {
+      await tx
+        .update(pluginDevices)
+        .set({ revokedAt: now, revokedReason: "user" })
+        .where(eq(pluginDevices.id, deviceId))
+    }
+    return true
+  })
 }
