@@ -5,6 +5,7 @@ import { z } from "zod"
 
 import { logger } from "@/lib/logger"
 import { getServerAuthSession } from "@/server/auth"
+import { limitAction } from "@/server/rate-limit"
 import {
   decideDeviceLink,
   deviceLinkStatusFor,
@@ -12,7 +13,7 @@ import {
   type DeviceLinkStatus,
 } from "@/server/device-link"
 
-type ActionResult = { success: boolean; error?: string }
+type ActionResult = { success: boolean; error?: string; code?: string }
 
 const NOT_FOUND =
   "This code was not found or has expired. Start linking again in RuneLite."
@@ -28,6 +29,10 @@ async function decide(
 ): Promise<ActionResult> {
   const session = await getServerAuthSession()
   if (!session?.user) return { success: false, error: "Unauthorized" }
+
+  // Every attempt counts, so guessing codes runs out quickly.
+  const limited = await limitAction("runeliteLinkCode", session.user.id)
+  if (limited) return limited
 
   const parsed = decisionSchema.safeParse(input)
   if (!parsed.success) return { success: false, error: NOT_FOUND }

@@ -1,12 +1,10 @@
 /**
  * Sliding-window rate limiting.
  *
- * DEPLOYMENT ASSUMPTION (decision 9 of epic #183 is unanswered): the app runs
- * as a single instance, so the default store keeps its counters in process
- * memory. They reset on restart and are not shared between instances. If the
- * app is ever scaled out, implement `RateLimitStore` on a shared store (Redis,
- * or a Postgres table) and install it with `setRateLimitStore` from
- * `@/server/rate-limit`; no call site changes.
+ * `InMemoryRateLimitStore` keeps its counters in process memory: they reset on
+ * restart and are not shared between instances. Policies marked `shared`
+ * (`@/lib/rate-limit-policies`) use the PostgreSQL store of
+ * `@/server/rate-limit-postgres` instead.
  */
 export interface RateLimitResult {
   allowed: boolean
@@ -74,12 +72,3 @@ export function createRateLimiter(limit: number, windowMs: number) {
     return store.hit(key, limit, windowMs, now)
   }
 }
-
-/** 30 requests / minute per user for the team-drops feed */
-export const teamDropsRateLimiter = createRateLimiter(30, 60_000)
-
-/** 30 requests / minute per user for the team tile-completions feed (separate budget) */
-export const teamTileCompletionsRateLimiter = createRateLimiter(30, 60_000)
-
-/** 60 requests / minute per user for the board payload (the plugin polls it) */
-export const bingoBoardRateLimiter = createRateLimiter(60, 60_000)

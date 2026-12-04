@@ -12,6 +12,7 @@ import {
   rateLimitedFailure,
   resetRateLimits,
   setRateLimitStore,
+  setSharedRateLimitStore,
 } from "@/server/rate-limit"
 
 let headerValues: Record<string, string> = {}
@@ -116,11 +117,11 @@ describe("rate limiting", () => {
     }
     setRateLimitStore(store)
 
-    const result = await checkRateLimit("upload", "user:x")
+    const result = await checkRateLimit("eventCreate", "user:x")
 
     expect(result).toEqual({ allowed: false, retryAfterSeconds: 7 })
     expect(calls).toEqual([
-      `upload:user:x:${RATE_LIMITS.upload.limit}:${RATE_LIMITS.upload.windowMs}`,
+      `eventCreate:user:x:${RATE_LIMITS.eventCreate.limit}:${RATE_LIMITS.eventCreate.windowMs}`,
     ])
     expect(rateLimitedFailure(result).retryAfterSeconds).toBe(7)
   })
@@ -132,6 +133,49 @@ describe("rate limiting", () => {
       },
     })
     jest.spyOn(console, "error").mockImplementation(() => undefined)
-    expect((await checkRateLimit("upload", "user:x")).allowed).toBe(true)
+    expect((await checkRateLimit("eventCreate", "user:x")).allowed).toBe(true)
+  })
+
+  it("sends the policies marked shared (the RuneLite routes) to the shared store", async () => {
+    const local: string[] = []
+    const shared: string[] = []
+    const recorder = (calls: string[]): RateLimitStore => ({
+      hit: async (key) => {
+        calls.push(key)
+        return { allowed: true, retryAfterSeconds: 0 }
+      },
+    })
+    setRateLimitStore(recorder(local))
+    setSharedRateLimitStore(recorder(shared))
+
+    await checkRateLimit("runeliteTeamFeed", "user:x")
+    await checkRateLimit("runeliteBoard", "user:x")
+    await checkRateLimit("runeliteAuth", "ip:1")
+    await checkRateLimit("eventCreate", "user:x")
+
+    expect(shared).toEqual([
+      "runeliteTeamFeed:user:x",
+      "runeliteBoard:user:x",
+      "runeliteAuth:ip:1",
+    ])
+    expect(local).toEqual(["eventCreate:user:x"])
+  })
+
+  it("forgets shared counters too on reset (tests run on in-memory stores)", async () => {
+    const { limit } = RATE_LIMITS.runeliteAuth
+    for (let i = 0; i < limit; i++) await checkRateLimit("runeliteAuth", "ip:1")
+    expect((await checkRateLimit("runeliteAuth", "ip:1")).allowed).toBe(false)
+    resetRateLimits()
+    expect((await checkRateLimit("runeliteAuth", "ip:1")).allowed).toBe(true)
+  })
+
+  it("gives the two team feeds separate budgets", async () => {
+    for (let i = 0; i < RATE_LIMITS.runeliteTeamFeed.limit; i++) {
+      await checkRateLimit("runeliteTeamFeed", "user:u1")
+    }
+    expect((await checkRateLimit("runeliteTeamFeed", "user:u1")).allowed).toBe(false)
+    expect(
+      (await checkRateLimit("runeliteTeamCompletions", "user:u1")).allowed
+    ).toBe(true)
   })
 })

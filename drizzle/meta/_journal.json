@@ -372,6 +372,13 @@
       "when": 1796410997667,
       "tag": "0052_runelite_device_link",
       "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1796412341462,
+      "tag": "0053_rate_limit_counters",
+      "breakpoints": true
     }
   ]
 }

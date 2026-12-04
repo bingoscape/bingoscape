@@ -25,7 +25,6 @@ chain.limit = (n: number) => {
 ;(globalThis as { __TEST_TX__?: unknown }).__TEST_TX__ = { select: () => chain }
 
 import { fetchTeamTileCompletions } from "@/lib/team-tile-completions"
-import { createRateLimiter, teamTileCompletionsRateLimiter, teamDropsRateLimiter } from "@/lib/rate-limit"
 import { decodeCursor, encodeCursor } from "@/lib/team-drops"
 
 const id = "0b9f3c1e-8a52-4c1d-9a55-1f2e3d4c5b6a"
@@ -88,15 +87,5 @@ describe("fetchTeamTileCompletions", () => {
     expect(q.sql).toContain('"bingo_type" <> $')
     expect(q.params).toContain("battleship")
     expect(q.sql).toContain('"start_date" <= $')
-  })
-})
-
-describe("rate limiters", () => {
-  it("tile-completions limiter is its own instance", () => {
-    expect(teamTileCompletionsRateLimiter).not.toBe(teamDropsRateLimiter)
-    for (let i = 0; i < 30; i++) expect(teamTileCompletionsRateLimiter("u1", 0).allowed).toBe(true)
-    expect(teamTileCompletionsRateLimiter("u1", 1).allowed).toBe(false)
-    expect(teamDropsRateLimiter("u1", 1).allowed).toBe(true)
-    expect(createRateLimiter(1, 1)("x").allowed).toBe(true)
   })
 })

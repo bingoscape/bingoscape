@@ -17,7 +17,10 @@ import {
 import { getServerAuthSession } from "@/server/auth"
 import { db } from "@/server/db"
 import { users } from "@/server/db/schema"
-import { findPendingDeviceLink, listDevicesForUser } from "@/server/device-link"
+import {
+  listDevicesForUser,
+  lookupDeviceLinkForUser,
+} from "@/server/device-link"
 
 const PLUGIN_HUB_URL = "https://runelite.net/plugin-hub/show/bingoscape-companion"
 
@@ -38,14 +41,17 @@ export default async function RuneLitePage({ searchParams }: RuneLitePageProps) 
   const { code: rawCode } = await searchParams
   const code = typeof rawCode === "string" ? rawCode.trim() : ""
 
-  const [pending, devices, profile] = await Promise.all([
-    code ? findPendingDeviceLink(code) : Promise.resolve(null),
+  const [lookup, devices, profile] = await Promise.all([
+    code ? lookupDeviceLinkForUser(userId, code) : Promise.resolve(null),
     listDevicesForUser(userId),
     db.query.users.findFirst({
       where: eq(users.id, userId),
       columns: { runescapeName: true },
     }),
   ])
+
+  const rateLimited = lookup === "rate_limited"
+  const pending = rateLimited ? null : lookup
 
   return (
     <div className="space-y-6">
@@ -97,7 +103,9 @@ export default async function RuneLitePage({ searchParams }: RuneLitePageProps) 
           <DeviceCodeForm
             defaultCode={code}
             error={
-              code
+              rateLimited
+                ? "Too many codes tried. Wait a few minutes, then try again."
+                : code
                 ? "This code was not found or has expired. Press “Link account” in RuneLite again for a new code."
                 : null
             }

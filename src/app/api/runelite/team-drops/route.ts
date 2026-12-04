@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server"
 import { logger } from "@/lib/logger"
 import { requireApiKey } from "@/lib/api-auth"
-import { teamDropsRateLimiter } from "@/lib/rate-limit"
+import { limitRequest } from "@/server/rate-limit"
 import {
   POLL_INTERVAL_MS,
   clampLimit,
@@ -35,16 +35,8 @@ export async function GET(req: Request) {
   if ("response" in auth) return auth.response
   const userId = auth.userId
 
-  const rate = teamDropsRateLimiter(userId)
-  if (!rate.allowed) {
-    return NextResponse.json(
-      { error: "Too many requests" },
-      {
-        status: 429,
-        headers: { "Retry-After": String(rate.retryAfterSeconds) },
-      }
-    )
-  }
+  const limited = await limitRequest("runeliteTeamFeed", req, userId)
+  if (limited) return limited
 
   const { searchParams } = new URL(req.url)
   const since = searchParams.get("since")

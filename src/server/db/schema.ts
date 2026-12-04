@@ -1537,6 +1537,20 @@ export const deviceAuthorizations = createTable(
   })
 )
 
+/**
+ * Rate limit counters shared by every app instance (`PostgresRateLimitStore`
+ * in `@/server/rate-limit-postgres`). One row per policy and key: a fixed
+ * window that starts at `window_start` (epoch milliseconds, aligned to the
+ * window length) with `count` allowed requests in it. Rows of past windows are
+ * overwritten by the next hit and swept now and then.
+ */
+export const rateLimitCounters = createTable("rate_limit_counters", {
+  key: varchar("key", { length: 255 }).primaryKey(),
+  windowStart: bigint("window_start", { mode: "number" }).notNull(),
+  count: integer("count").notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+})
+
 export const discordWebhooks = createTable("discord_webhooks", {
   id: uuid("id").defaultRandom().primaryKey(),
   eventId: uuid("event_id")

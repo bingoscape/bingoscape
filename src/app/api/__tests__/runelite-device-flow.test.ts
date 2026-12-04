@@ -18,7 +18,10 @@ import {
   revokeDevice,
 } from "@/app/actions/runelite-link"
 import { hasActiveApiKey } from "@/server/api-keys"
-import { listDevicesForUser } from "@/server/device-link"
+import {
+  listDevicesForUser,
+  lookupDeviceLinkForUser,
+} from "@/server/device-link"
 import { getServerAuthSession } from "@/server/auth"
 import { db } from "@/server/db"
 import {
@@ -29,6 +32,7 @@ import {
   users,
 } from "@/server/db/schema"
 import { hashSecret } from "@/lib/device-link"
+import { RATE_LIMITS } from "@/lib/rate-limit-policies"
 import { resetRateLimits } from "@/server/rate-limit"
 import {
   createBattleshipFixture,
@@ -211,6 +215,37 @@ describe("approving a link on the website", () => {
       columns: { runescapeName: true },
     })
     expect(user!.runescapeName).toBe("Iron Member")
+  })
+})
+
+describe("guessing link codes", () => {
+  it("stops a user who tries too many codes, even a valid one after that", async () => {
+    signInAs(fixture.memberAId)
+    for (let i = 0; i < RATE_LIMITS.runeliteLinkCode.limit; i++) {
+      await approveDeviceLink({ userCode: "ZZZ-ZZZ", useRsn: false })
+    }
+    const { deviceCode, userCode } = await startLink()
+
+    const result = await approveDeviceLink({ userCode, useRsn: false })
+
+    expect(result).toMatchObject({ success: false, code: "RATE_LIMITED" })
+    const poll = await pollToken(deviceCode)
+    expect(await poll.json()).toMatchObject({ error: "authorization_pending" })
+  })
+
+  it("limits looking codes up on the link page too, per user", async () => {
+    const { userCode } = await startLink()
+    for (let i = 0; i < RATE_LIMITS.runeliteLinkCode.limit; i++) {
+      await lookupDeviceLinkForUser(fixture.memberAId, "ZZZ-ZZZ")
+    }
+
+    expect(await lookupDeviceLinkForUser(fixture.memberAId, userCode)).toBe(
+      "rate_limited"
+    )
+    // Another user has their own budget.
+    expect(
+      await lookupDeviceLinkForUser(fixture.memberBId, userCode)
+    ).toMatchObject({ userCode })
   })
 })
 

@@ -23,6 +23,9 @@ export default async function globalSetup() {
   const dbUrl = container.getConnectionUri()
   process.env.DATABASE_URL = dbUrl
   process.env.SKIP_ENV_VALIDATION = "1"
+  // Shared rate limits count in memory, so test files do not share counters
+  // through the database (the PostgreSQL store has its own test).
+  process.env.RATE_LIMIT_STORE = "memory"
 
   console.log(`Jest Database started at ${dbUrl}`)
 

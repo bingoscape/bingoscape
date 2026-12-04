@@ -19,6 +19,7 @@ import { hasApiKeyScope, type ApiKeyScope } from "@/lib/api-key"
 import type { ApiKeyCheck } from "@/lib/api-auth"
 import { isValidRsn } from "@/lib/rsn"
 import { db } from "@/server/db"
+import { checkRateLimit } from "@/server/rate-limit"
 import {
   deviceAuthorizations,
   deviceTokens,
@@ -237,6 +238,20 @@ export async function findPendingDeviceLink(
     pluginVersion: row.pluginVersion,
     expiresAt: row.expiresAt,
   }
+}
+
+/**
+ * The pending link for the link page, rate limited per user
+ * (`runeliteLinkCode`) so a signed-in user cannot walk the code space and see
+ * other people's pending devices.
+ */
+export async function lookupDeviceLinkForUser(
+  userId: string,
+  userCodeInput: string
+): Promise<PendingDeviceLink | null | "rate_limited"> {
+  const limited = await checkRateLimit("runeliteLinkCode", `user:${userId}`)
+  if (!limited.allowed) return "rate_limited"
+  return findPendingDeviceLink(userCodeInput)
 }
 
 export type DeviceLinkDecision =

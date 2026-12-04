@@ -8,32 +8,49 @@ import {
 } from "@/lib/rate-limit"
 import {
   RATE_LIMITS,
+  type RateLimitPolicy,
   type RateLimitPolicyName,
 } from "@/lib/rate-limit-policies"
 import { logger } from "@/lib/logger"
 import type { ActionFailure } from "@/server/authz/guards"
+import { PostgresRateLimitStore } from "@/server/rate-limit-postgres"
 
 /**
  * Applies the named rate limits (`@/lib/rate-limit-policies`) to server
  * actions, route handlers and the Better Auth sign-in hook (RBAC 7/8, #190).
  *
- * Single-instance assumption: the default store is in process memory (see
- * `@/lib/rate-limit`). Swap in a shared store with `setRateLimitStore` if the
- * app ever runs on several instances.
+ * Two stores: policies marked `shared` (the RuneLite API) count in
+ * PostgreSQL (`PostgresRateLimitStore`), so their limits hold across
+ * instances and restarts; the others count in process memory (see
+ * `@/lib/rate-limit`). `RATE_LIMIT_STORE=memory` keeps the shared policies in
+ * memory too (the test runs set it).
  *
  * Not a "use server" module: nothing here is callable from the client.
  */
 
 let store: RateLimitStore = new InMemoryRateLimitStore()
+let sharedStore: RateLimitStore | null = null
 
-/** Installs another store (a shared one in production, a fresh one in tests). */
+function defaultSharedStore(): RateLimitStore {
+  return process.env.RATE_LIMIT_STORE === "memory"
+    ? new InMemoryRateLimitStore()
+    : new PostgresRateLimitStore()
+}
+
+/** Installs another store for the policies that are not `shared`. */
 export function setRateLimitStore(next: RateLimitStore): void {
   store = next
 }
 
-/** Forgets every counter (tests). */
+/** Installs another store for the `shared` policies. */
+export function setSharedRateLimitStore(next: RateLimitStore): void {
+  sharedStore = next
+}
+
+/** Forgets every counter (tests): both stores become fresh in-memory ones. */
 export function resetRateLimits(): void {
   store = new InMemoryRateLimitStore()
+  sharedStore = new InMemoryRateLimitStore()
 }
 
 /**
@@ -79,9 +96,13 @@ export async function checkRateLimit(
   policy: RateLimitPolicyName,
   key: string
 ): Promise<RateLimitResult> {
-  const { limit, windowMs } = RATE_LIMITS[policy]
+  const config: RateLimitPolicy = RATE_LIMITS[policy]
+  const { limit, windowMs } = config
+  const target = config.shared
+    ? (sharedStore ??= defaultSharedStore())
+    : store
   try {
-    return await store.hit(`${policy}:${key}`, limit, windowMs)
+    return await target.hit(`${policy}:${key}`, limit, windowMs)
   } catch (error) {
     logger.error({ error, policy }, "Rate limit store failed; allowing request")
     return { allowed: true, retryAfterSeconds: 0 }

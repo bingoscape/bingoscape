@@ -401,7 +401,7 @@ describe("GET /api/runelite/bingos/[bingoId]", () => {
         1
       )
       expect(Number(limited.headers.get("Retry-After"))).toBeLessThanOrEqual(60)
-      expect(await limited.json()).toEqual({ error: "Too many requests" })
+      expect(await limited.json()).toMatchObject({ code: "RATE_LIMITED" })
 
       // Other users have their own budget.
       expect((await fetchBoard(fx.memberAId, fx.bingoId)).status).toBe(200)
