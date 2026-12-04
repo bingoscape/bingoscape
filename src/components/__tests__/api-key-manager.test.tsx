@@ -11,6 +11,13 @@ jest.mock("@/app/actions/api-keys", () => ({
 }))
 jest.mock("@/hooks/use-toast", () => ({ toast: jest.fn() }))
 
+// jsdom has no ResizeObserver, which the Radix checkbox uses inside forms.
+global.ResizeObserver = class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+
 const create = createApiKey as jest.Mock
 const toastMock = toast as jest.Mock
 
@@ -38,8 +45,12 @@ function setClipboard(writeText: jest.Mock) {
 
 async function createDefaultKey() {
   render(<ApiKeyManager initialKeys={[]} />)
+  fireEvent.click(screen.getByRole("button", { name: /create legacy key/i }))
+  fireEvent.change(await screen.findByLabelText("Key Name"), {
+    target: { value: "RuneLite" },
+  })
   await act(async () => {
-    fireEvent.click(screen.getAllByRole("button", { name: /create runelite key/i })[0]!)
+    fireEvent.click(screen.getByRole("button", { name: "Create Key" }))
   })
 }
 
@@ -48,7 +59,42 @@ beforeEach(() => {
 })
 
 describe("ApiKeyManager", () => {
-  it("creates a key named RuneLite with one click", async () => {
+  it("sends users to link RuneLite instead of offering a one-click key", () => {
+    render(<ApiKeyManager initialKeys={[]} />)
+
+    expect(
+      screen.queryByRole("button", { name: /create runelite key/i })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getAllByRole("link", { name: /link runelite/i })[0]
+    ).toHaveAttribute("href", "/profile/runelite")
+    expect(screen.getByText(/API keys are deprecated/i)).toBeInTheDocument()
+  })
+
+  it("marks keys used in the plugin as legacy", () => {
+    render(
+      <ApiKeyManager
+        initialKeys={[
+          {
+            id: "k1",
+            name: "Old key",
+            description: null,
+            createdAt: new Date().toISOString(),
+            lastUsed: new Date().toISOString(),
+            keyPrefix: "bsn_abcd",
+            scopes: ["read", "submit"],
+            expiresAt: null,
+            revokedAt: null,
+            status: "active",
+          },
+        ]}
+      />
+    )
+
+    expect(screen.getByText("Legacy")).toBeInTheDocument()
+  })
+
+  it("still creates a legacy key from the advanced dialog", async () => {
     create.mockResolvedValue(createdKey())
 
     await createDefaultKey()

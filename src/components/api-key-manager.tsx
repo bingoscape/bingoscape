@@ -40,7 +40,17 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import { Key, Plus, Trash2, Copy, ExternalLink, Zap } from "lucide-react"
+import Link from "next/link"
+import {
+  Key,
+  Plus,
+  Trash2,
+  Copy,
+  ExternalLink,
+  Link2,
+  TriangleAlert,
+} from "lucide-react"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { formatDistanceToNow } from "date-fns"
 import {
@@ -68,9 +78,6 @@ interface ApiKey {
 export const PLUGIN_HUB_URL =
   "https://runelite.net/plugin-hub/show/bingoscape-companion"
 
-/** The name of the key the one-click button creates. */
-const DEFAULT_KEY_NAME = "RuneLite"
-
 interface CreatedKey {
   key: string
   scopes: string[]
@@ -85,28 +92,14 @@ function CreateButton() {
   )
 }
 
-/** One click: a key named "RuneLite" with every scope and no expiry. */
-function QuickCreateButton({
-  action,
-  variant = "default",
-}: {
-  action: (formData: FormData) => void
-  variant?: "default" | "outline"
-}) {
+/** The primary way to connect RuneLite: linking with a code. */
+function LinkRuneLiteButton() {
   return (
-    <form action={action}>
-      <input type="hidden" name="name" value={DEFAULT_KEY_NAME} />
-      <QuickCreateSubmit variant={variant} />
-    </form>
-  )
-}
-
-function QuickCreateSubmit({ variant }: { variant: "default" | "outline" }) {
-  const { pending } = useFormStatus()
-  return (
-    <Button type="submit" variant={variant} disabled={pending}>
-      <Zap className="mr-2 h-4 w-4" />
-      {pending ? "Creating..." : "Create RuneLite key"}
+    <Button asChild>
+      <Link href="/profile/runelite">
+        <Link2 className="mr-2 h-4 w-4" />
+        Link RuneLite
+      </Link>
     </Button>
   )
 }
@@ -273,12 +266,12 @@ export function ApiKeyManager({ initialKeys }: { initialKeys: ApiKey[] }) {
         <div>
           <h1 className="text-3xl font-bold">RuneLite</h1>
           <p className="text-muted-foreground mt-2">
-            Connect the BingoScape RuneLite plugin to your account with an API
-            key.
+            Advanced: API keys for the BingoScape RuneLite plugin and your own
+            scripts.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <QuickCreateButton action={createFormAction} />
+          <LinkRuneLiteButton />
           <Dialog
             open={isCreateDialogOpen}
             onOpenChange={setIsCreateDialogOpen}
@@ -286,7 +279,7 @@ export function ApiKeyManager({ initialKeys }: { initialKeys: ApiKey[] }) {
             <DialogTrigger asChild>
               <Button variant="outline">
                 <Plus className="mr-2 h-4 w-4" />
-                Custom key
+                Create legacy key
               </Button>
             </DialogTrigger>
             <DialogContent>
@@ -294,8 +287,9 @@ export function ApiKeyManager({ initialKeys }: { initialKeys: ApiKey[] }) {
                 <DialogHeader>
                   <DialogTitle>Create New API Key</DialogTitle>
                   <DialogDescription>
-                    API keys allow RuneLite plugins to access your Bingoscape
-                    account. Keep your keys secure.
+                    Legacy API keys still work, but linking RuneLite is safer:
+                    its tokens expire and renew on their own. Keep your keys
+                    secure.
                   </DialogDescription>
                 </DialogHeader>
                 <div className="grid gap-4 py-4">
@@ -346,6 +340,16 @@ export function ApiKeyManager({ initialKeys }: { initialKeys: ApiKey[] }) {
         </div>
       </div>
 
+      <Alert className="mb-6">
+        <TriangleAlert className="h-4 w-4" />
+        <AlertTitle>API keys are deprecated</AlertTitle>
+        <AlertDescription>
+          Link RuneLite with a code instead: no key to copy, tokens that renew
+          on their own and one click to unlink. Existing keys keep working for
+          now.
+        </AlertDescription>
+      </Alert>
+
       {newlyCreatedKey && (
         <CreatedKeyCard
           created={newlyCreatedKey}
@@ -360,10 +364,10 @@ export function ApiKeyManager({ initialKeys }: { initialKeys: ApiKey[] }) {
             <Key className="text-muted-foreground mb-4 h-12 w-12 opacity-50" />
             <CardTitle className="mb-2">Not connected yet</CardTitle>
             <CardDescription className="mb-6 max-w-sm">
-              Create a key and paste it into the BingoScape plugin in RuneLite
-              to submit drops and see your boards in game.
+              Link the BingoScape plugin in RuneLite to submit drops and see
+              your boards in game.
             </CardDescription>
-            <QuickCreateButton action={createFormAction} />
+            <LinkRuneLiteButton />
           </Card>
         ) : (
           initialKeys.map((key) => (
@@ -374,6 +378,9 @@ export function ApiKeyManager({ initialKeys }: { initialKeys: ApiKey[] }) {
                     <CardTitle className="flex items-center text-lg">
                       <Key className="text-muted-foreground mr-2 h-5 w-5" />
                       {key.name}
+                      <Badge variant="secondary" className="ml-2">
+                        Legacy
+                      </Badge>
                       {key.status !== "active" && (
                         <Badge variant="outline" className="ml-2">
                           {key.status === "revoked" ? "Revoked" : "Expired"}
