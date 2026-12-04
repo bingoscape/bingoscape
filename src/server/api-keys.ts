@@ -8,7 +8,7 @@ import {
   type ApiKeyScope,
 } from "@/lib/api-key"
 import { db } from "@/server/db"
-import { apiKeys } from "@/server/db/schema"
+import { apiKeys, pluginDevices } from "@/server/db/schema"
 
 /** Longest lifetime a client may ask for. Keys without an expiry stay allowed. */
 export const MAX_API_KEY_LIFETIME_DAYS = 3650
@@ -96,11 +96,20 @@ export async function revokeApiKeyForUser(
   })
 }
 
-/** Whether the user has a key that is neither revoked nor expired. */
+/**
+ * Whether the user has connected RuneLite: an API key that is neither revoked
+ * nor expired, or a linked device that is not revoked.
+ */
 export async function hasActiveApiKey(
   userId: string,
   now: Date = new Date()
 ): Promise<boolean> {
+  const [device] = await db
+    .select({ id: pluginDevices.id })
+    .from(pluginDevices)
+    .where(and(eq(pluginDevices.userId, userId), isNull(pluginDevices.revokedAt)))
+    .limit(1)
+  if (device) return true
   const [row] = await db
     .select({ id: apiKeys.id })
     .from(apiKeys)

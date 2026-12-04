@@ -24,7 +24,7 @@ export function ConnectRuneLiteCallout({
             : "Use the BingoScape RuneLite plugin to submit drops and see your boards in game."}
         </span>
         <Button asChild size="sm" variant="outline">
-          <Link href="/profile/api-keys">Connect RuneLite</Link>
+          <Link href="/profile/runelite">Connect RuneLite</Link>
         </Button>
       </AlertDescription>
     </Alert>

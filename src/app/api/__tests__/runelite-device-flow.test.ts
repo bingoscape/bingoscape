@@ -17,6 +17,7 @@ import {
   deviceLinkStatus,
   revokeDevice,
 } from "@/app/actions/runelite-link"
+import { hasActiveApiKey } from "@/server/api-keys"
 import { listDevicesForUser } from "@/server/device-link"
 import { getServerAuthSession } from "@/server/auth"
 import { db } from "@/server/db"
@@ -380,6 +381,16 @@ describe("linked devices", () => {
         revokedAt: null,
       })
     )
+  })
+
+  it("counts a linked device as connected RuneLite (no 'Connect RuneLite' prompt)", async () => {
+    expect(await hasActiveApiKey(fixture.leaderBId)).toBe(false)
+
+    const tokens = await linkDevice(fixture.leaderBId)
+    expect(await hasActiveApiKey(fixture.leaderBId)).toBe(true)
+
+    await revokeDevice({ deviceId: tokens.device.id })
+    expect(await hasActiveApiKey(fixture.leaderBId)).toBe(false)
   })
 
   it("stops a device's tokens when the user revokes it", async () => {

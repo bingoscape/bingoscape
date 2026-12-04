@@ -8,7 +8,7 @@ describe("ConnectRuneLiteCallout", () => {
 
     expect(
       screen.getByRole("link", { name: /connect runelite/i })
-    ).toHaveAttribute("href", "/profile/api-keys")
+    ).toHaveAttribute("href", "/profile/runelite")
   })
 
   it("explains what the plugin is for at an event", () => {

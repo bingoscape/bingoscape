@@ -1,0 +1,146 @@
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
+
+import {
+  approveDeviceLink,
+  denyDeviceLink,
+  deviceLinkStatus,
+  revokeDevice,
+} from "@/app/actions/runelite-link"
+import {
+  DeviceCodeForm,
+  DeviceLinkApproval,
+  LinkedDevicesList,
+} from "@/components/runelite-link"
+
+jest.mock("@/app/actions/runelite-link", () => ({
+  approveDeviceLink: jest.fn(),
+  denyDeviceLink: jest.fn(),
+  deviceLinkStatus: jest.fn(),
+  revokeDevice: jest.fn(),
+}))
+jest.mock("@/hooks/use-toast", () => ({ toast: jest.fn() }))
+jest.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: jest.fn(), push: jest.fn() }),
+}))
+
+const approve = approveDeviceLink as jest.Mock
+const deny = denyDeviceLink as jest.Mock
+const status = deviceLinkStatus as jest.Mock
+const revoke = revokeDevice as jest.Mock
+
+const link = {
+  userCode: "K7Q-4MX",
+  deviceName: "RuneLite",
+  rsn: "Iron Member",
+  pluginVersion: "1.2.0",
+}
+
+beforeEach(() => {
+  jest.clearAllMocks()
+})
+
+describe("DeviceCodeForm", () => {
+  it("prefills the code from the link the plugin opened", () => {
+    render(<DeviceCodeForm defaultCode="K7Q-4MX" />)
+
+    expect(screen.getByLabelText(/code/i)).toHaveValue("K7Q-4MX")
+    expect(screen.getByRole("button", { name: /continue/i })).toBeInTheDocument()
+  })
+})
+
+describe("DeviceLinkApproval", () => {
+  it("shows what is being linked and what it may do", () => {
+    render(<DeviceLinkApproval link={link} profileRsn={null} />)
+
+    expect(screen.getByText("K7Q-4MX")).toBeInTheDocument()
+    expect(screen.getByText("Iron Member")).toBeInTheDocument()
+    expect(screen.getByText(/submit drops/i)).toBeInTheDocument()
+  })
+
+  it("approves, waits for RuneLite and then says it is connected", async () => {
+    approve.mockResolvedValue({ success: true })
+    status
+      .mockResolvedValueOnce({ status: "approved" })
+      .mockResolvedValue({ status: "connected" })
+    render(<DeviceLinkApproval link={link} profileRsn={null} pollMs={10} />)
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /approve/i }))
+    })
+
+    expect(approve).toHaveBeenCalledWith({ userCode: "K7Q-4MX", useRsn: true })
+    expect(await screen.findByText(/waiting for runelite/i)).toBeInTheDocument()
+    expect(await screen.findByText(/runelite is connected/i)).toBeInTheDocument()
+  })
+
+  it("does not change the profile RSN unless asked when one is already set", async () => {
+    approve.mockResolvedValue({ success: true })
+    status.mockResolvedValue({ status: "connected" })
+    render(
+      <DeviceLinkApproval link={link} profileRsn="Main Account" pollMs={10} />
+    )
+
+    expect(screen.getByRole("checkbox", { name: /use iron member/i })).not.toBeChecked()
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /approve/i }))
+    })
+
+    expect(approve).toHaveBeenCalledWith({ userCode: "K7Q-4MX", useRsn: false })
+  })
+
+  it("shows the server's error when approving fails", async () => {
+    approve.mockResolvedValue({ success: false, error: "This code has expired" })
+    render(<DeviceLinkApproval link={link} profileRsn={null} />)
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /approve/i }))
+    })
+
+    expect(await screen.findByText("This code has expired")).toBeInTheDocument()
+  })
+
+  it("denies the link", async () => {
+    deny.mockResolvedValue({ success: true })
+    render(<DeviceLinkApproval link={link} profileRsn={null} />)
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /deny/i }))
+    })
+
+    expect(deny).toHaveBeenCalledWith({ userCode: "K7Q-4MX" })
+    expect(await screen.findByText(/not linked/i)).toBeInTheDocument()
+  })
+})
+
+describe("LinkedDevicesList", () => {
+  const device = {
+    id: "d1",
+    name: "RuneLite",
+    rsn: "Iron Member",
+    lastPluginVersion: "1.2.0",
+    lastUsedAt: new Date("2026-12-01T10:00:00Z").toISOString(),
+    createdAt: new Date("2026-11-01T10:00:00Z").toISOString(),
+    revokedAt: null,
+  }
+
+  it("says when nothing is linked yet", () => {
+    render(<LinkedDevicesList devices={[]} />)
+
+    expect(screen.getByText(/no runelite linked yet/i)).toBeInTheDocument()
+  })
+
+  it("unlinks a device", async () => {
+    revoke.mockResolvedValue({ success: true })
+    render(<LinkedDevicesList devices={[device]} />)
+
+    expect(screen.getByText(/Iron Member/)).toBeInTheDocument()
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /unlink/i }))
+    })
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /^unlink$/i }))
+    })
+
+    await waitFor(() => expect(revoke).toHaveBeenCalledWith({ deviceId: "d1" }))
+  })
+})
