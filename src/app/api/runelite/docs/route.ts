@@ -3,10 +3,12 @@ import { NextResponse } from "next/server"
 // API documentation for the RuneLite plugin
 export async function GET() {
   const apiDocs = {
-    version: "3.1.0",
+    version: "3.2.0",
     baseUrl: "/api/runelite",
     description: "API for the BingoScape RuneLite plugin",
     changelog: {
+      "3.2.0":
+        "Additive. Device linking under /v1/device/* (code, token, refresh) issues bsa_ access tokens (1 hour) and rotating bsr_ refresh tokens (90 days); a bsa_ token works wherever a bsn_ key does, and an expired one answers 401 code token_expired. New /v1/meta and /v1/me. Every existing route is also served under /api/runelite/v1. bsn_ keys keep working.",
       "3.1.0":
         "Additive. Refused keys answer 401 (403 for a missing scope) with code key_missing | key_unknown | key_revoked | key_expired | key_missing_scope; /auth returns reason. The X-BingoScape-Plugin header is recorded. Auto-submissions accept accountHash and clientEventId (idempotent), and auto-approve only when accountName is the profile RSN; responses carry submissionId, autoMatchReason and duplicate.",
       "3.0.0":
@@ -25,12 +27,100 @@ export async function GET() {
       example: "Authorization: Bearer bsn_your_api_key_here",
       pluginHeader:
         "X-BingoScape-Plugin: <plugin version> (optional, recorded on the key)",
+      deviceTokens:
+        "Linked plugins send a bsa_ access token instead of a bsn_ key. On 401 code token_expired, POST /v1/device/refresh and retry once.",
       errors: {
-        "401": "{ error, code: 'key_missing' | 'key_unknown' | 'key_revoked' | 'key_expired' }",
+        "401": "{ error, code: 'key_missing' | 'key_unknown' | 'key_revoked' | 'key_expired' | 'token_expired' }",
         "403": "{ error, code: 'key_missing_scope' } - e.g. a read-only key on a submission route",
       },
     },
+    versioning:
+      "All routes are also served under /api/runelite/v1 (e.g. /api/runelite/v1/events). New clients should use the /v1 paths.",
     endpoints: [
+      {
+        path: "/v1/meta",
+        method: "GET",
+        description: "Unauthenticated. What the server supports.",
+        response: {
+          apiVersion: "number (1)",
+          minPluginVersion: "string - oldest supported plugin version",
+          features: { deviceLink: "boolean", stream: "boolean" },
+        },
+      },
+      {
+        path: "/v1/device/code",
+        method: "POST",
+        description:
+          "Unauthenticated, rate limited per IP. Starts linking a plugin: show userCode and open verificationUriComplete, then poll /v1/device/token every interval seconds.",
+        request: {
+          body: {
+            deviceName: "string (optional, max 100)",
+            rsn: "string (optional) - logged-in account name",
+            accountHash: "string (optional) - client.getAccountHash()",
+          },
+        },
+        response: {
+          deviceCode: "string - secret, keep it in the plugin",
+          userCode: "string - like K7Q-4MX",
+          verificationUri: "string",
+          verificationUriComplete: "string - verificationUri?code=userCode",
+          expiresIn: "number (seconds, 600)",
+          interval: "number (seconds, 5)",
+        },
+      },
+      {
+        path: "/v1/device/token",
+        method: "POST",
+        description:
+          "Poll with the device code. 400 { error } until approved: authorization_pending, slow_down (with a longer interval to use from now on), expired_token, access_denied, invalid_grant. Then 200 with the tokens, once.",
+        request: { body: { deviceCode: "string" } },
+        response: {
+          tokenType: "Bearer",
+          accessToken: "string (bsa_...)",
+          refreshToken: "string (bsr_...)",
+          expiresIn: "number (seconds)",
+          refreshExpiresIn: "number (seconds)",
+          user: { id: "string", name: "string", runescapeName: "string" },
+          device: { id: "string", name: "string" },
+        },
+      },
+      {
+        path: "/v1/device/refresh",
+        method: "POST",
+        description:
+          "Swap the refresh token for a new pair (same response as /v1/device/token). Each refresh token works once; using a spent one revokes the device. 400 invalid_grant means: link again.",
+        request: { body: { refreshToken: "string" } },
+      },
+      {
+        path: "/v1/me",
+        method: "GET",
+        description:
+          "Who the credential belongs to, with the user's events and team. Supports ETag/If-None-Match (304).",
+        response: {
+          user: {
+            id: "string",
+            name: "string",
+            runescapeName: "string",
+            image: "string",
+          },
+          credential: {
+            kind: "'device' | 'api_key'",
+            id: "string",
+            name: "string",
+          },
+          events: [
+            {
+              id: "string",
+              title: "string",
+              startDate: "date",
+              endDate: "date",
+              locked: "boolean",
+              role: "string",
+              team: { id: "string", name: "string" },
+            },
+          ],
+        },
+      },
       {
         path: "/auth",
         method: "POST",
