@@ -10,6 +10,7 @@ import {
   DeviceCodeForm,
   DeviceLinkApproval,
   GameAccountsList,
+  LegacyKeyNotice,
   LinkedDevicesList,
 } from "@/components/runelite-link"
 
@@ -175,6 +176,30 @@ describe("GameAccountsList", () => {
 
   it("renders nothing before the plugin reported an account", () => {
     const { container } = render(<GameAccountsList accounts={[]} />)
+
+    expect(container).toBeEmptyDOMElement()
+  })
+})
+
+describe("LegacyKeyNotice", () => {
+  it("asks the user to link instead of using a legacy API key", () => {
+    render(
+      <LegacyKeyNotice
+        usage={{ activeKeys: 2, lastUsedAt: new Date().toISOString() }}
+      />
+    )
+
+    expect(screen.getByText(/legacy API key in use/i)).toBeInTheDocument()
+    expect(screen.getByText(/2 API keys/)).toBeInTheDocument()
+    expect(
+      screen.getByRole("link", { name: /manage API keys/i })
+    ).toHaveAttribute("href", "/profile/api-keys")
+  })
+
+  it("shows nothing while no legacy key is active", () => {
+    const { container } = render(
+      <LegacyKeyNotice usage={{ activeKeys: 0, lastUsedAt: null }} />
+    )
 
     expect(container).toBeEmptyDOMElement()
   })

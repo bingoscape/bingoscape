@@ -1,6 +1,6 @@
 import "server-only"
 
-import { and, eq, gt, isNull, or } from "drizzle-orm"
+import { and, count, eq, gt, isNull, max, or } from "drizzle-orm"
 
 import {
   DEFAULT_API_KEY_SCOPES,
@@ -122,4 +122,35 @@ export async function hasActiveApiKey(
     )
     .limit(1)
   return !!row
+}
+
+export interface LegacyKeyUsage {
+  /** API keys that are neither revoked nor expired. */
+  activeKeys: number
+  /** The last time any of them was used, or null. */
+  lastUsedAt: Date | null
+}
+
+/**
+ * The user's legacy (`bsn_`) API keys still in force, so the RuneLite page can
+ * ask them to link instead. Keys are not disabled (phase 3 only deprecates them).
+ */
+export async function legacyKeyUsage(
+  userId: string,
+  now: Date = new Date()
+): Promise<LegacyKeyUsage> {
+  const [row] = await db
+    .select({ activeKeys: count(), lastUsedAt: max(apiKeys.lastUsed) })
+    .from(apiKeys)
+    .where(
+      and(
+        eq(apiKeys.userId, userId),
+        isNull(apiKeys.revokedAt),
+        or(isNull(apiKeys.expiresAt), gt(apiKeys.expiresAt, now))
+      )
+    )
+  return {
+    activeKeys: row?.activeKeys ?? 0,
+    lastUsedAt: row?.lastUsedAt ?? null,
+  }
 }

@@ -6,7 +6,11 @@ import { eq } from "drizzle-orm"
 import { POST as postAuth } from "@/app/api/runelite/auth/route"
 import { GET as getEvents } from "@/app/api/runelite/events/route"
 import { POST as postKey } from "@/app/api/runelite/keys/route"
-import { createApiKeyForUser, revokeApiKeyForUser } from "@/server/api-keys"
+import {
+  createApiKeyForUser,
+  legacyKeyUsage,
+  revokeApiKeyForUser,
+} from "@/server/api-keys"
 import { getServerAuthSession } from "@/server/auth"
 import { db } from "@/server/db"
 import {
@@ -308,5 +312,22 @@ describe("POST /api/runelite/keys", () => {
     const response = await postKey(keyRequest({ name: "bad", scopes: ["admin"] }))
 
     expect(response.status).toBe(400)
+  })
+})
+
+describe("legacyKeyUsage", () => {
+  it("counts the user's active API keys and their last use", async () => {
+    const before = await legacyKeyUsage(fixture.leaderBId)
+    const used = await createApiKeyForUser(fixture.leaderBId, { name: "used" })
+    const revoked = await createApiKeyForUser(fixture.leaderBId, {
+      name: "revoked",
+    })
+    await revokeApiKeyForUser(fixture.leaderBId, revoked.id)
+    await getEvents(eventsRequest(used.key))
+
+    const usage = await legacyKeyUsage(fixture.leaderBId)
+
+    expect(usage.activeKeys).toBe(before.activeKeys + 1)
+    expect(usage.lastUsedAt).toBeInstanceOf(Date)
   })
 })

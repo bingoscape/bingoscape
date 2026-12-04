@@ -6,6 +6,7 @@ import {
   DeviceCodeForm,
   DeviceLinkApproval,
   GameAccountsList,
+  LegacyKeyNotice,
   LinkedDevicesList,
 } from "@/components/runelite-link"
 import {
@@ -15,6 +16,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
+import { legacyKeyUsage } from "@/server/api-keys"
 import { getServerAuthSession } from "@/server/auth"
 import { db } from "@/server/db"
 import { listPluginAccountsForUser } from "@/server/plugin-accounts"
@@ -43,7 +45,7 @@ export default async function RuneLitePage({ searchParams }: RuneLitePageProps) 
   const { code: rawCode } = await searchParams
   const code = typeof rawCode === "string" ? rawCode.trim() : ""
 
-  const [lookup, devices, profile, accounts] = await Promise.all([
+  const [lookup, devices, profile, accounts, legacy] = await Promise.all([
     code ? lookupDeviceLinkForUser(userId, code) : Promise.resolve(null),
     listDevicesForUser(userId),
     db.query.users.findFirst({
@@ -51,6 +53,7 @@ export default async function RuneLitePage({ searchParams }: RuneLitePageProps) 
       columns: { runescapeName: true },
     }),
     listPluginAccountsForUser(userId),
+    legacyKeyUsage(userId),
   ])
 
   const rateLimited = lookup === "rate_limited"
@@ -64,6 +67,13 @@ export default async function RuneLitePage({ searchParams }: RuneLitePageProps) 
           Submit drops and see your boards in game with the BingoScape plugin.
         </p>
       </div>
+
+      <LegacyKeyNotice
+        usage={{
+          activeKeys: legacy.activeKeys,
+          lastUsedAt: legacy.lastUsedAt?.toISOString() ?? null,
+        }}
+      />
 
       {pending ? (
         <DeviceLinkApproval

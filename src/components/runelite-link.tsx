@@ -1,9 +1,16 @@
 "use client"
 
 import { useCallback, useEffect, useState } from "react"
+import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { formatDistanceToNow } from "date-fns"
-import { CheckCircle2, Loader2, Monitor, XCircle } from "lucide-react"
+import {
+  CheckCircle2,
+  Loader2,
+  Monitor,
+  TriangleAlert,
+  XCircle,
+} from "lucide-react"
 
 import {
   approveDeviceLink,
@@ -439,5 +446,38 @@ export function GameAccountsList({ accounts }: { accounts: GameAccountView[] }) 
         </ul>
       </CardContent>
     </Card>
+  )
+}
+
+export interface LegacyKeyUsageView {
+  activeKeys: number
+  lastUsedAt: string | null
+}
+
+/**
+ * "Legacy key in use": the user still has API keys in force. They keep
+ * working; linking replaces them with tokens that expire and renew.
+ */
+export function LegacyKeyNotice({ usage }: { usage: LegacyKeyUsageView }) {
+  if (usage.activeKeys === 0) return null
+  const keys = usage.activeKeys === 1 ? "1 API key" : `${usage.activeKeys} API keys`
+  return (
+    <Alert>
+      <TriangleAlert className="h-4 w-4" />
+      <AlertTitle>Legacy API key in use</AlertTitle>
+      <AlertDescription>
+        You have {keys} for RuneLite
+        {usage.lastUsedAt
+          ? `, last used ${formatDistanceToNow(new Date(usage.lastUsedAt), {
+              addSuffix: true,
+            })}`
+          : ""}
+        . API keys are deprecated: press &ldquo;Link account&rdquo; in the
+        plugin and approve the code here, then revoke the key.{" "}
+        <Link href="/profile/api-keys" className="underline">
+          Manage API keys
+        </Link>
+      </AlertDescription>
+    </Alert>
   )
 }
