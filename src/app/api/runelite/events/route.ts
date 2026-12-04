@@ -48,14 +48,13 @@ export async function GET(req: Request) {
       orderBy: events.createdAt,
     })
 
-    // Get the user's team for each event
-    const eventsWithTeams = await Promise.all(
-      userEvents.map(async (eventData) => {
-        // Find the user's team in this event
-        const userTeam = await db.query.teams.findFirst({
-          where: (teams, { exists, and, eq }) =>
+    // The user's team in every event, in one query (not one per event).
+    const eventIds = userEvents.map((e) => e.id)
+    const userTeams = eventIds.length
+      ? await db.query.teams.findMany({
+          where: (teams, { exists, and, eq, inArray }) =>
             and(
-              eq(teams.eventId, eventData.id),
+              inArray(teams.eventId, eventIds),
               exists(
                 db
                   .select()
@@ -80,6 +79,12 @@ export async function GET(req: Request) {
             },
           },
         })
+      : []
+    const teamByEvent = new Map(userTeams.map((team) => [team.eventId, team]))
+
+    const eventsWithTeams = await Promise.all(
+      userEvents.map(async (eventData) => {
+        const userTeam = teamByEvent.get(eventData.id)
 
         // Process each bingo to get the correct tiles and data
         const processedBingos = await Promise.all(

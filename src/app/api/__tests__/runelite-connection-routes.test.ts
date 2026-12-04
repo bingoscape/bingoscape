@@ -9,7 +9,13 @@ import { POST as postKey } from "@/app/api/runelite/keys/route"
 import { createApiKeyForUser, revokeApiKeyForUser } from "@/server/api-keys"
 import { getServerAuthSession } from "@/server/auth"
 import { db } from "@/server/db"
-import { apiKeys, bingos, users } from "@/server/db/schema"
+import {
+  apiKeys,
+  bingos,
+  eventParticipants,
+  teamMembers,
+  users,
+} from "@/server/db/schema"
 import { resetRateLimits } from "@/server/rate-limit"
 import {
   createBattleshipFixture,
@@ -173,6 +179,46 @@ describe("GET /api/runelite/events", () => {
     expect(event).toBeDefined()
     expect(event!.userTeam?.name).toBe("Team A")
     expect(event!.bingos.map((b) => b.id)).toEqual([fixture.bingoId])
+  })
+
+  it("gives each event the user's own team and its members", async () => {
+    const other = await createBattleshipFixture({ bingoType: "standard" })
+    try {
+      await db.update(bingos).set({ visible: true }).where(eq(bingos.id, other.bingoId))
+      // memberA of the first event plays in Team B of the second one.
+      await db.insert(eventParticipants).values({
+        eventId: other.eventId,
+        userId: fixture.memberAId,
+      })
+      await db.insert(teamMembers).values({
+        teamId: other.teamBId,
+        eventId: other.eventId,
+        userId: fixture.memberAId,
+      })
+      const created = await createApiKeyForUser(fixture.memberAId, { name: "two" })
+
+      const body = (await (await getEvents(eventsRequest(created.key))).json()) as Array<{
+        id: string
+        userTeam: {
+          name: string
+          members: Array<{ isLeader: boolean; runescapeName: string | null }>
+        } | null
+      }>
+
+      const first = body.find((e) => e.id === fixture.eventId)!
+      const second = body.find((e) => e.id === other.eventId)!
+      expect(first.userTeam!.name).toBe("Team A")
+      expect(first.userTeam!.members).toHaveLength(2)
+      expect(first.userTeam!.members).toContainEqual({
+        isLeader: false,
+        runescapeName: "Iron Member",
+      })
+      expect(second.userTeam!.name).toBe("Team B")
+      expect(second.userTeam!.members).toHaveLength(3)
+      expect(second.userTeam!.members.filter((m) => m.isLeader)).toHaveLength(1)
+    } finally {
+      await other.cleanup()
+    }
   })
 
   it("lists nothing for a user outside every event", async () => {
