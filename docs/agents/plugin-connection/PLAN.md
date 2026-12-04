@@ -15,6 +15,7 @@ by a fresh agent, test-first (tdd skill), and ends with a handoff file in this f
    | 1 | `claude/vibrant-hypatia-hivqp5-phase1` | phase 0 branch |
    | 2 | `claude/vibrant-hypatia-hivqp5-phase2` | phase 1 branch |
    | 3 | `claude/vibrant-hypatia-hivqp5-phase3` | phase 2 branch |
+   | 4 | `claude/vibrant-hypatia-hivqp5-phase4` | phase 3 branch |
    Create your branch from the previous phase's branch tip. Only touch a repo if the phase needs it;
    if a phase has no changes in a repo, say so in the handoff and the next phase stacks on the last branch that exists.
 4. Before pushing: web `npm run lint`, `npx tsc --noEmit`, `npm test` (relevant files at least);
@@ -105,4 +106,12 @@ Web (`bingoscape`):
 - Enforce `minPluginVersion` from `/v1/meta`: plugin shows an "update required" state; server can return `426`-style error code for too-old clients (feature-flagged, default off).
 - Metrics: queryable admin/report (or SQL views) for time-to-link, % participants linked, RSN/hash match rate, auto vs manual approvals and reversals, duplicate rate, requests per user per hour (from version/usage telemetry).
 - Do NOT disable legacy keys; document the cut-over criteria in the handoff.
-- Out of scope (separate follow-up): automatic KC/collection-log/XP tile tracking.
+
+## Phase 4 — Automatic KC / XP (and collection log) tile tracking
+
+- Goal: tiles that aren't drops (kill count, XP gained, collection log slots) progress automatically from plugin data instead of screenshots.
+- Plugin: capture KC from chat messages (boss/raid "Your X kill count is: N"), XP from `StatChanged`, collection-log unlock chat messages, and pets/clue/raid completions; send them as typed progress events (with `clientEventId`, accountHash, RSN) to a new `/api/runelite/v1/progress` endpoint; batch and debounce; respect the linked account.
+- Web: model goal types for KC / XP / collection log in the tile requirement schema (check existing `team_goal_progress` and goal structures first); store a per-participant baseline at event start (from the first plugin report and/or `player_metadata.wom_player_data` from WiseOldMan); compute progress as delta from baseline; attribute to team; idempotent on `clientEventId`.
+- Trust: only count progress from linked account hashes; cross-check against WiseOldMan where available and flag large divergences for review instead of auto-completing.
+- UI: show automatic progress on the board/tile (source "RuneLite"), with manager override; plugin panel shows the tracked goals and current progress.
+- Tests: chat-message parsers (plugin), baseline/delta computation, attribution, idempotency and trust gating (web).
