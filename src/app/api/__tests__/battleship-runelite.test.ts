@@ -43,7 +43,7 @@ jest.mock("@/lib/api-auth", () => {
     requireApiKey: jest.fn(async (...args: unknown[]) => {
       const userId = (await validateApiKey(...args)) as string | null
       return userId
-        ? { userId }
+        ? { userId, key: { kind: "api_key", keyId: "k", userId, name: "test", scopes: ["read", "submit"] } }
         : {
             response: Response.json(
               { error: "Invalid API key", code: "key_unknown" },

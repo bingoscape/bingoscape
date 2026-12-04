@@ -9,6 +9,7 @@ import {
 import {
   DeviceCodeForm,
   DeviceLinkApproval,
+  GameAccountsList,
   LinkedDevicesList,
 } from "@/components/runelite-link"
 
@@ -142,5 +143,39 @@ describe("LinkedDevicesList", () => {
     })
 
     await waitFor(() => expect(revoke).toHaveBeenCalledWith({ deviceId: "d1" }))
+  })
+})
+
+describe("GameAccountsList", () => {
+  it("lists the game accounts with their last name and whether they are linked", () => {
+    render(
+      <GameAccountsList
+        accounts={[
+          {
+            accountHash: "1",
+            lastRsn: "Main Acc",
+            linked: true,
+            lastSeenAt: new Date("2026-12-01T10:00:00Z").toISOString(),
+          },
+          {
+            accountHash: "2",
+            lastRsn: "Alt Acc",
+            linked: false,
+            lastSeenAt: new Date("2026-12-01T10:00:00Z").toISOString(),
+          },
+        ]}
+      />
+    )
+
+    expect(screen.getByText("Main Acc")).toBeInTheDocument()
+    expect(screen.getByText("Alt Acc")).toBeInTheDocument()
+    expect(screen.getByText("Linked")).toBeInTheDocument()
+    expect(screen.getByText(/not linked/i)).toBeInTheDocument()
+  })
+
+  it("renders nothing before the plugin reported an account", () => {
+    const { container } = render(<GameAccountsList accounts={[]} />)
+
+    expect(container).toBeEmptyDOMElement()
   })
 })

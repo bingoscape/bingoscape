@@ -842,6 +842,10 @@ export const submissions = createTable(
     // Why a goal-matched auto-submission was left for review instead of auto-approved
     // (`AUTO_MATCH_REASONS` in `@/lib/auto-submission`); null when auto-approved or unmatched.
     autoMatchReason: varchar("auto_match_reason", { length: 32 }),
+    // How the game account (`plugin_account_hash`) relates to the submitter
+    // (`ACCOUNT_LINK_STATUSES` in `@/lib/auto-submission`); null for manual
+    // submissions and auto-submissions from before game accounts were tracked.
+    accountLinkStatus: varchar("account_link_status", { length: 16 }),
     sourceType: varchar("source_type", { length: 100 }), // Type of source: "NPC loot", "Pickpocket", "Event reward", etc.
     locationWorldX: integer("location_world_x"),
     locationWorldY: integer("location_world_y"),
@@ -1534,6 +1538,42 @@ export const deviceAuthorizations = createTable(
     userCodeUnique: uniqueIndex("device_authorizations_user_code_unique").on(
       table.userCode
     ),
+  })
+)
+
+/**
+ * The RuneLite game accounts of a user, by `client.getAccountHash()` (stable
+ * across name changes). `linked_at` is set when the user vouched for the
+ * account: they approved a device link that reported it, or it was played on
+ * a device they linked. Accounts only seen through a legacy API key stay
+ * unlinked. One account hash is linked to at most one user. `last_rsn`
+ * follows name changes.
+ */
+export const pluginAccounts = createTable(
+  "plugin_accounts",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    accountHash: varchar("account_hash", { length: 32 }).notNull(),
+    lastRsn: varchar("last_rsn", { length: 12 }),
+    linkedAt: timestamp("linked_at", { withTimezone: true }),
+    firstSeenAt: timestamp("first_seen_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    lastSeenAt: timestamp("last_seen_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => ({
+    userHashUnique: uniqueIndex("plugin_accounts_user_hash_unique").on(
+      table.userId,
+      table.accountHash
+    ),
+    linkedHashUnique: uniqueIndex("plugin_accounts_linked_hash_unique")
+      .on(table.accountHash)
+      .where(sql`${table.linkedAt} is not null`),
   })
 )
 

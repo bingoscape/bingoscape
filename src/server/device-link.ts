@@ -17,8 +17,10 @@ import {
 } from "@/lib/device-link"
 import { hasApiKeyScope, type ApiKeyScope } from "@/lib/api-key"
 import type { ApiKeyCheck } from "@/lib/api-auth"
+import { logger } from "@/lib/logger"
 import { isValidRsn } from "@/lib/rsn"
 import { db } from "@/server/db"
+import { recordPluginAccount } from "@/server/plugin-accounts"
 import { checkRateLimit } from "@/server/rate-limit"
 import {
   deviceAuthorizations,
@@ -304,6 +306,26 @@ export async function decideDeviceLink(
       .update(deviceAuthorizations)
       .set({ status: "approved", userId, deviceId: device.id, decidedAt: now })
       .where(eq(deviceAuthorizations.id, row.id))
+    if (row.requestedAccountHash) {
+      // The user vouches for the game account the plugin reported. In a
+      // savepoint: losing a race for the account must not undo the link.
+      try {
+        await tx.transaction((sp) =>
+          recordPluginAccount(
+            {
+              userId,
+              accountHash: row.requestedAccountHash,
+              rsn: row.requestedRsn,
+              link: true,
+              now,
+            },
+            sp
+          )
+        )
+      } catch (error) {
+        logger.warn({ error }, "Could not link the reported game account")
+      }
+    }
     if (decision.useRsn && row.requestedRsn && isValidRsn(row.requestedRsn)) {
       await tx
         .update(users)

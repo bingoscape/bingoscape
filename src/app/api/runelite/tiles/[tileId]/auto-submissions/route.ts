@@ -35,6 +35,10 @@ import { getBattleshipBoardStateForTeam } from "@/server/battleship"
 import { getTierLockForSubmit, tierLockedBody } from "@/server/tier-progression"
 import { checkAndAutoCompleteTile } from "@/server/tile-completion"
 import {
+  recordPluginAccount,
+  type PluginAccountResult,
+} from "@/server/plugin-accounts"
+import {
   ACCOUNT_HASH_PATTERN,
   CLIENT_EVENT_ID_PATTERN,
   autoApprovalDecision,
@@ -95,6 +99,7 @@ export async function POST(
   const auth = await requireApiKey(req, "submit")
   if ("response" in auth) return auth.response
   const userId = auth.userId
+  const viaLinkedDevice = auth.key.kind === "device"
   const limited = await limitRequest("upload", req, userId)
   if (limited) return limited
 
@@ -328,6 +333,24 @@ export async function POST(
       )
     }
 
+    // Which game account this came from, relative to the submitter. A device
+    // the user linked vouches for the accounts played on it.
+    let account: PluginAccountResult
+    try {
+      account = await recordPluginAccount({
+        userId,
+        accountHash,
+        rsn: metadata.accountName,
+        link: viaLinkedDevice,
+      })
+    } catch (error) {
+      logger.error({ error }, "Could not record the game account")
+      account = {
+        status: accountHash ? "unlinked" : "missing",
+        userHasLinkedAccounts: true,
+      }
+    }
+
     // Ensure the upload directory exists
     await ensureUploadDir()
 
@@ -364,6 +387,8 @@ export async function POST(
         const decision = autoApprovalDecision({
           pluginAccountName: metadata.accountName,
           profileRsn: participant.user?.runescapeName,
+          account: account.status,
+          userHasLinkedAccounts: account.userHasLinkedAccounts,
         })
         shouldAutoApprove = decision.approve
         autoMatchReason = decision.reason
@@ -426,6 +451,7 @@ export async function POST(
             pluginAccountHash: accountHash,
             clientEventId,
             autoMatchReason,
+            accountLinkStatus: account.status,
             sourceType: metadata.sourceType ?? null,
             locationWorldX: metadata.worldX ?? null,
             locationWorldY: metadata.worldY ?? null,

@@ -5,6 +5,7 @@ import { redirect } from "next/navigation"
 import {
   DeviceCodeForm,
   DeviceLinkApproval,
+  GameAccountsList,
   LinkedDevicesList,
 } from "@/components/runelite-link"
 import {
@@ -16,6 +17,7 @@ import {
 } from "@/components/ui/card"
 import { getServerAuthSession } from "@/server/auth"
 import { db } from "@/server/db"
+import { listPluginAccountsForUser } from "@/server/plugin-accounts"
 import { users } from "@/server/db/schema"
 import {
   listDevicesForUser,
@@ -41,13 +43,14 @@ export default async function RuneLitePage({ searchParams }: RuneLitePageProps) 
   const { code: rawCode } = await searchParams
   const code = typeof rawCode === "string" ? rawCode.trim() : ""
 
-  const [lookup, devices, profile] = await Promise.all([
+  const [lookup, devices, profile, accounts] = await Promise.all([
     code ? lookupDeviceLinkForUser(userId, code) : Promise.resolve(null),
     listDevicesForUser(userId),
     db.query.users.findFirst({
       where: eq(users.id, userId),
       columns: { runescapeName: true },
     }),
+    listPluginAccountsForUser(userId),
   ])
 
   const rateLimited = lookup === "rate_limited"
@@ -119,6 +122,15 @@ export default async function RuneLitePage({ searchParams }: RuneLitePageProps) 
           lastUsedAt: d.lastUsedAt?.toISOString() ?? null,
           createdAt: d.createdAt.toISOString(),
           revokedAt: d.revokedAt?.toISOString() ?? null,
+        }))}
+      />
+
+      <GameAccountsList
+        accounts={accounts.map((a) => ({
+          accountHash: a.accountHash,
+          lastRsn: a.lastRsn,
+          linked: a.linked,
+          lastSeenAt: a.lastSeenAt.toISOString(),
         }))}
       />
 

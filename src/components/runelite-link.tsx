@@ -390,3 +390,54 @@ export function LinkedDevicesList({ devices }: { devices: LinkedDeviceView[] }) 
     </Card>
   )
 }
+
+export interface GameAccountView {
+  accountHash: string
+  lastRsn: string | null
+  linked: boolean
+  lastSeenAt: string
+}
+
+/**
+ * The game accounts the plugin reported for this user. Drops from a linked
+ * account can be auto-approved; once one is linked, drops from accounts that
+ * are not linked wait for a reviewer.
+ */
+export function GameAccountsList({ accounts }: { accounts: GameAccountView[] }) {
+  if (accounts.length === 0) return null
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Game accounts</CardTitle>
+        <CardDescription>
+          Accounts you played with the plugin. Drops from linked accounts can be
+          approved automatically; drops from other accounts wait for a reviewer.
+          Play an account on a linked RuneLite to link it.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <ul className="divide-y">
+          {accounts.map((account) => (
+            <li
+              key={account.accountHash}
+              className="flex flex-wrap items-center justify-between gap-2 py-3"
+            >
+              <div>
+                <div className="font-medium">{account.lastRsn ?? "Unknown name"}</div>
+                <p className="text-muted-foreground text-xs">
+                  Last seen{" "}
+                  {formatDistanceToNow(new Date(account.lastSeenAt), {
+                    addSuffix: true,
+                  })}
+                </p>
+              </div>
+              <Badge variant={account.linked ? "secondary" : "outline"}>
+                {account.linked ? "Linked" : "Not linked"}
+              </Badge>
+            </li>
+          ))}
+        </ul>
+      </CardContent>
+    </Card>
+  )
+}
