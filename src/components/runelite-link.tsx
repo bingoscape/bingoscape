@@ -333,14 +333,14 @@ export function LinkedDevicesList({ devices }: { devices: LinkedDeviceView[] }) 
                 <div className="flex items-center gap-3">
                   <Monitor className="text-muted-foreground h-5 w-5" />
                   <div>
-                    <p className="font-medium">
+                    <div className="font-medium">
                       {device.name}
                       {device.rsn ? (
                         <Badge variant="secondary" className="ml-2">
                           {device.rsn}
                         </Badge>
                       ) : null}
-                    </p>
+                    </div>
                     <p className="text-muted-foreground text-xs">
                       Linked{" "}
                       {formatDistanceToNow(new Date(device.createdAt), {

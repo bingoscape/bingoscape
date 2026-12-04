@@ -231,7 +231,10 @@ describe("requireApiKey (rejection codes and plugin version)", () => {
 
   it("accepts a valid key and returns its owner", async () => {
     const created = await createApiKeyForUser(userId, { name: "ok" })
-    expect(await requireApiKey(request(created.key))).toEqual({ userId })
+    expect(await requireApiKey(request(created.key))).toMatchObject({
+      userId,
+      key: { keyId: created.id, kind: "api_key" },
+    })
   })
 
   it("answers 401 key_missing without an Authorization header", async () => {

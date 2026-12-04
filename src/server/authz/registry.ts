@@ -86,6 +86,18 @@ export const POLICY_REGISTRY: Readonly<Record<string, PolicyEntry>> = {
   [`${A}api-keys.ts#createApiKey`]: auth(SELF),
   [`${A}api-keys.ts#revokeApiKey`]: auth("revokes only keys owned by the caller"),
   [`${A}api-keys.ts#deleteApiKey`]: auth("deletes only keys owned by the caller"),
+  [`${A}runelite-link.ts#approveDeviceLink`]: auth(
+    "links a pending RuneLite device to the caller's own account"
+  ),
+  [`${A}runelite-link.ts#denyDeviceLink`]: auth(
+    "refuses a pending RuneLite link; grants nothing"
+  ),
+  [`${A}runelite-link.ts#deviceLinkStatus`]: auth(
+    "status of a link the caller decided (pending ones show no details)"
+  ),
+  [`${A}runelite-link.ts#revokeDevice`]: auth(
+    "revokes only devices owned by the caller"
+  ),
   [`${A}auth.ts#registerUser`]: pub("sign-up; anonymous by definition"),
   [`${A}profile.ts#updateProfile`]: auth(SELF),
   [`${A}user.ts#linkRunescapeAccount`]: auth(SELF),
@@ -496,6 +508,43 @@ export const POLICY_REGISTRY: Readonly<Record<string, PolicyEntry>> = {
   [`${R}runelite/tiles/[tileId]/auto-submissions/route.ts#POST`]: apiKey(
     "participants of the Tile's Event; managers for any Team",
     ["board:view-secret"]
+  ),
+  [`${R}runelite/v1/meta/route.ts#GET`]: pub(
+    "static server capabilities; no user data"
+  ),
+  [`${R}runelite/v1/me/route.ts#GET`]: apiKey(
+    "the credential owner's own profile, Events and Teams"
+  ),
+  [`${R}runelite/v1/device/code/route.ts#POST`]: pub(
+    "starts a device link; grants nothing until a signed-in user approves the code (rate limited per IP)"
+  ),
+  [`${R}runelite/v1/device/token/route.ts#POST`]: pub(
+    "the secret device code in the body is the credential; tokens only after approval (rate limited per IP)"
+  ),
+  [`${R}runelite/v1/device/refresh/route.ts#POST`]: pub(
+    "the refresh token in the body is the credential; rotated on use (rate limited per IP)"
+  ),
+  // /api/runelite/v1 aliases: the same handlers as the unversioned routes.
+  [`${R}runelite/v1/auth/route.ts#POST`]: pub(
+    "alias of runelite/auth: the API key in the body is the credential"
+  ),
+  [`${R}runelite/v1/events/route.ts#GET`]: apiKey(
+    "alias of runelite/events: the Events of the credential's owner"
+  ),
+  [`${R}runelite/v1/bingos/[bingoId]/route.ts#GET`]: apiKey(
+    "alias of runelite/bingos/[bingoId]: participants and managers of the Event"
+  ),
+  [`${R}runelite/v1/team-drops/route.ts#GET`]: apiKey(
+    "alias of runelite/team-drops: only the owner's own Teams"
+  ),
+  [`${R}runelite/v1/team-tile-completions/route.ts#GET`]: apiKey(
+    "alias of runelite/team-tile-completions: only the owner's own Teams"
+  ),
+  [`${R}runelite/v1/tiles/[tileId]/submissions/route.ts#POST`]: apiKey(
+    "alias of runelite/tiles/[tileId]/submissions: participants of the Tile's Event"
+  ),
+  [`${R}runelite/v1/tiles/[tileId]/auto-submissions/route.ts#POST`]: apiKey(
+    "alias of runelite/tiles/[tileId]/auto-submissions: participants of the Tile's Event"
   ),
   [`${R}submissions/[id]/comments/route.ts#GET`]: perm(
     "submission:read-comments",
