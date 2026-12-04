@@ -7,12 +7,16 @@ import { eq } from "drizzle-orm"
 import { authenticatedAction } from "@/lib/safe-action"
 import { z } from "zod"
 import { UserFacingError } from "@/lib/user-facing-error"
+import { RSN_MAX_LENGTH, RSN_PATTERN } from "@/lib/rsn"
 
 const updateProfileSchema = z.object({
   id: z.string(),
   runescapeName: z.string()
-    .max(12, "Runescape name must be at most 12 characters")
-    .regex(/^[a-zA-Z0-9 ]*$/, "Runescape name must only contain alphanumeric characters and spaces")
+    .max(RSN_MAX_LENGTH, "Runescape name must be at most 12 characters")
+    .regex(
+      RSN_PATTERN,
+      "Runescape name may only contain letters, numbers, spaces, hyphens and underscores"
+    )
     .nullable()
     .optional()
     .transform(val => val === "" ? null : val),

@@ -82,11 +82,12 @@ export function UpdateRsnForm({ user }: { user: User }) {
               value={rsn}
               onChange={(e) => setRsn(e.target.value)}
               placeholder="e.g., Zezima"
-              pattern="^[a-zA-Z0-9 ]{1,12}$"
-              title="Maximum 12 characters, alphanumeric and spaces only"
+              pattern="^[a-zA-Z0-9 _\-]{1,12}$"
+              title="Maximum 12 characters: letters, numbers, spaces, hyphens and underscores"
             />
             <p className="text-muted-foreground text-sm">
-              Maximum 12 characters, alphanumeric and spaces only.
+              Maximum 12 characters: letters, numbers, spaces, hyphens and
+              underscores.
             </p>
           </div>
 
