@@ -3,7 +3,11 @@ import { logger } from "@/lib/logger"
 import { getServerAuthSession } from "@/server/auth"
 import { db } from "@/server/db"
 import { apiKeys } from "@/server/db/schema"
-import { createApiKeyForUser } from "@/server/api-keys"
+import { API_KEY_SCOPES } from "@/lib/api-key"
+import {
+  createApiKeyForUser,
+  MAX_API_KEY_LIFETIME_DAYS,
+} from "@/server/api-keys"
 import { eq } from "drizzle-orm"
 import { z } from "zod"
 
@@ -20,17 +24,29 @@ export async function POST(req: Request) {
     const body = await req.json()
 
     // Validate request body
+    // The same options as the profile page: scopes and an optional expiry.
     const schema = z.object({
       name: z.string().min(1).max(100),
       description: z.string().optional(),
+      scopes: z.array(z.enum(API_KEY_SCOPES)).min(1).optional(),
+      expiresInDays: z
+        .number()
+        .int()
+        .min(1)
+        .max(MAX_API_KEY_LIFETIME_DAYS)
+        .optional(),
     })
 
-    const { name, description } = schema.parse(body)
+    const { name, description, scopes, expiresInDays } = schema.parse(body)
 
     // Only the hash is stored; the plaintext is returned this once.
     const created = await createApiKeyForUser(session.user.id, {
       name,
       description: description ?? null,
+      scopes: scopes ? [...new Set(scopes)] : undefined,
+      expiresAt: expiresInDays
+        ? new Date(Date.now() + expiresInDays * 24 * 60 * 60 * 1000)
+        : null,
     })
     const apiKey = {
       id: created.id,
