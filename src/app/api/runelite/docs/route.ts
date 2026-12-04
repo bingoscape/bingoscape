@@ -3,10 +3,12 @@ import { NextResponse } from "next/server"
 // API documentation for the RuneLite plugin
 export async function GET() {
   const apiDocs = {
-    version: "3.2.0",
+    version: "3.3.0",
     baseUrl: "/api/runelite",
     description: "API for the BingoScape RuneLite plugin",
     changelog: {
+      "3.3.0":
+        "Additive. GET /v1/feed returns teammates' drops and team completions behind one cursor; GET /v1/stream pushes them (and board changes) as Server-Sent Events. /v1/meta advertises features.feed and features.stream. Game accounts: the account hash reported when a device is linked, and accounts played on a linked device, are linked to the user; auto-approval prefers a linked account hash over the RSN (new autoMatchReason account_of_other_user | account_not_linked | duplicate_image). A screenshot already submitted in the event is flagged (duplicateImageOf) and never auto-approved. RuneLite rate limits are shared across server instances; 429 bodies are { error, code: 'RATE_LIMITED' } with Retry-After.",
       "3.2.0":
         "Additive. Device linking under /v1/device/* (code, token, refresh) issues bsa_ access tokens (1 hour) and rotating bsr_ refresh tokens (90 days); a bsa_ token works wherever a bsn_ key does, and an expired one answers 401 code token_expired. New /v1/meta and /v1/me. Every existing route is also served under /api/runelite/v1. bsn_ keys keep working.",
       "3.1.0":
@@ -44,8 +46,39 @@ export async function GET() {
         response: {
           apiVersion: "number (1)",
           minPluginVersion: "string - oldest supported plugin version",
-          features: { deviceLink: "boolean", stream: "boolean" },
+          features: {
+            deviceLink: "boolean",
+            feed: "boolean - GET /v1/feed is available",
+            stream: "boolean - GET /v1/stream is available",
+          },
         },
+      },
+      {
+        path: "/v1/feed",
+        method: "GET",
+        description:
+          "One poll for both team feeds: teammates' drops (as /team-drops) and the team's tile completions (as /team-tile-completions). No since: a cursor and nothing else. Rows show about 2 s after they happen. Rate limited to 30 requests/minute per user.",
+        request: {
+          query: {
+            since: "string (optional) - cursor of the previous answer",
+            eventId: "string (optional) - one event only",
+            limit: "number (optional, 1-100, default 50) - per list",
+          },
+        },
+        response: {
+          cursor: "string - send it as since next time",
+          drops: "TeamDrop[]",
+          completions: "TeamTileCompletion[]",
+          hasMore: "boolean - poll again at once",
+          resync: "boolean - the cursor was older than a day; start over",
+          pollIntervalMs: "number",
+        },
+      },
+      {
+        path: "/v1/stream",
+        method: "GET",
+        description:
+          "The team feed as Server-Sent Events. Events: ready (first; id = cursor; data { resync }), feed (data { drops, completions }; id = cursor after them), board (data { bingoId }: refetch that board), bye (data { reason: 'cap' | 'shutdown' | 'error' }: reconnect). Resume with the Last-Event-ID header (or ?since=) set to the last id. A stream ends after about 5 minutes; a user may hold 3 (429 code STREAM_LIMIT). Rate limited to 20 opens/minute per user. Clients that cannot stream poll /v1/feed.",
       },
       {
         path: "/v1/device/code",
@@ -280,10 +313,12 @@ export async function GET() {
           "...": "boardPayload (see dataStructures.boardPayload)",
           submissionId: "string",
           autoApproved:
-            "boolean - Only true when the item matched a goal and accountName is the user's profile RSN (case and space/_/- insensitive)",
+            "boolean - Only when the item matched a goal and the screenshot is new in the event, and: accountHash is a game account linked to the user, or (for users who never linked one) accountName is the profile RSN (case and space/_/- insensitive)",
           matchedGoalId: "string | null",
           autoMatchReason:
-            "'rsn_mismatch' | 'no_profile_rsn' | 'no_plugin_rsn' | null - Why a matched item was left pending for review",
+            "'rsn_mismatch' | 'no_profile_rsn' | 'no_plugin_rsn' | 'account_of_other_user' | 'account_not_linked' | 'duplicate_image' | null - Why a matched item was left pending for review",
+          duplicateImageOf:
+            "string | null - The earlier submission of the event with the same screenshot",
           duplicate: "boolean - True when clientEventId was already submitted",
           tierUnlocked:
             "number | null - Highest tier newly unlocked by this request",
