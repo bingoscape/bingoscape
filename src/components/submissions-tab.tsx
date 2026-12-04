@@ -25,6 +25,7 @@ import { SubmissionCommentDisplay } from "@/components/submission-comment"
 import { SubmissionUploadForm } from "@/components/submission-upload-form"
 import { getOptimizedImageUrl } from "@/lib/utils"
 import { autoMatchReasonLabel } from "@/lib/auto-submission"
+import { DuplicateImageNotice } from "@/components/duplicate-image-notice"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Collapsible, CollapsibleContent } from "@/components/ui/collapsible"
 import {
@@ -1007,6 +1008,8 @@ export function SubmissionsTab({
                           />
                         </div>
                         
+                        <DuplicateImageNotice duplicateOfSubmissionId={submission.duplicateOfSubmissionId} />
+
                         {/* Auto-submission metadata */}
                         {submission.isAutoSubmission && (
                           <div className="shrink-0 space-y-1 rounded-md border border-info bg-info/10 p-3 grid grid-cols-1 @md:grid-cols-2 gap-x-4 min-w-0">

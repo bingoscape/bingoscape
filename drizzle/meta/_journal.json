@@ -386,6 +386,13 @@
       "when": 1796412591932,
       "tag": "0054_plugin_accounts",
       "breakpoints": true
+    },
+    {
+      "idx": 55,
+      "version": "7",
+      "when": 1796412772725,
+      "tag": "0055_image_content_hash",
+      "breakpoints": true
     }
   ]
 }

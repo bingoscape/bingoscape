@@ -87,7 +87,7 @@ const itemIdOf = (index: number) => 7000 + index
 
 function imageRequest(url: string, metadata?: unknown): Request {
   const form = new FormData()
-  form.set("image", new File(["png"], "drop.png", { type: "image/png" }))
+  form.set("image", new File([`png-${Math.random()}`], "drop.png", { type: "image/png" }))
   if (metadata) form.set("metadata", JSON.stringify(metadata))
   return new Request(url, { method: "POST", body: form })
 }

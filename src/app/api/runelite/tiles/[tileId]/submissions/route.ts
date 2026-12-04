@@ -30,6 +30,10 @@ import { formatBingoData } from "@/lib/bingo-formatter"
 import { isBlindBoard } from "@/server/blind-board"
 import { hasEventStarted } from "@/lib/event-status"
 import { getTierLockForSubmit, tierLockedBody } from "@/server/tier-progression"
+import {
+  findSubmissionWithImage,
+  imageContentHash,
+} from "@/server/submission-images"
 
 const UPLOAD_DIR = path.join(process.cwd(), "public", "uploads")
 
@@ -219,6 +223,13 @@ export async function POST(
     // Calculate the relative path for storage and serving
     const relativePath = path.join("/uploads", filename).replace(/\\/g, "/")
 
+    // Flag a screenshot already used in this event for the reviewers.
+    const contentHash = imageContentHash(buffer)
+    const duplicateImageOf = await findSubmissionWithImage(
+      tile.bingo.eventId,
+      contentHash
+    )
+
     // Create or update the submission in the database
     await db.transaction(async (tx) => {
       // Get or create teamTileSubmission
@@ -243,6 +254,7 @@ export async function POST(
         .insert(images)
         .values({
           path: relativePath,
+          contentHash,
         })
         .returning()
 
@@ -253,6 +265,7 @@ export async function POST(
           teamTileSubmissionId: teamTileSubmission!.id,
           submittedBy: userId,
           imageId: insertedImage!.id,
+          duplicateOfSubmissionId: duplicateImageOf,
         })
         .returning({
           id: submissions.id,

@@ -74,7 +74,7 @@ const EPOCH_CURSOR = {
 
 function imageRequest(url: string): Request {
   const form = new FormData()
-  form.set("image", new File(["png"], "drop.png", { type: "image/png" }))
+  form.set("image", new File([`png-${Math.random()}`], "drop.png", { type: "image/png" }))
   return new Request(url, { method: "POST", body: form })
 }
 

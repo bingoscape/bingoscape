@@ -99,7 +99,7 @@ describe("auto-submission approval gating and idempotency", () => {
 
   async function autoSubmit(metadata: Record<string, unknown>, apiKey = key) {
     const form = new FormData()
-    form.set("image", new File(["png"], "drop.png", { type: "image/png" }))
+    form.set("image", new File([`png-${Math.random()}`], "drop.png", { type: "image/png" }))
     form.set("metadata", JSON.stringify(metadata))
     const response = await autoSubmitTile(
       new Request(

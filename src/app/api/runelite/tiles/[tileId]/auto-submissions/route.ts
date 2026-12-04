@@ -35,6 +35,10 @@ import { getBattleshipBoardStateForTeam } from "@/server/battleship"
 import { getTierLockForSubmit, tierLockedBody } from "@/server/tier-progression"
 import { checkAndAutoCompleteTile } from "@/server/tile-completion"
 import {
+  findSubmissionWithImage,
+  imageContentHash,
+} from "@/server/submission-images"
+import {
   recordPluginAccount,
   type PluginAccountResult,
 } from "@/server/plugin-accounts"
@@ -277,6 +281,7 @@ export async function POST(
               status: true,
               goalId: true,
               autoMatchReason: true,
+              duplicateOfSubmissionId: true,
             },
           })
         : undefined
@@ -289,6 +294,7 @@ export async function POST(
         autoApproved: existing.status === "approved",
         matchedGoalId: existing.goalId,
         autoMatchReason: existing.autoMatchReason,
+        duplicateImageOf: existing.duplicateOfSubmissionId,
         tierUnlocked: null,
         shot: null,
         duplicate: true,
@@ -365,6 +371,13 @@ export async function POST(
     // Calculate the relative path for storage and serving
     const relativePath = path.join("/uploads", filename).replace(/\\/g, "/")
 
+    // A screenshot already used in this event proves nothing new.
+    const contentHash = imageContentHash(buffer)
+    const duplicateImageOf = await findSubmissionWithImage(
+      tile.bingo.eventId,
+      contentHash
+    )
+
     // Try to match the item to a goal
     let matchedGoalId: string | null = null
     let shouldAutoApprove = false
@@ -389,6 +402,7 @@ export async function POST(
           profileRsn: participant.user?.runescapeName,
           account: account.status,
           userHasLinkedAccounts: account.userHasLinkedAccounts,
+          duplicateImage: duplicateImageOf !== null,
         })
         shouldAutoApprove = decision.approve
         autoMatchReason = decision.reason
@@ -431,6 +445,7 @@ export async function POST(
           .insert(images)
           .values({
             path: relativePath,
+            contentHash,
           })
           .returning()
 
@@ -452,6 +467,7 @@ export async function POST(
             clientEventId,
             autoMatchReason,
             accountLinkStatus: account.status,
+            duplicateOfSubmissionId: duplicateImageOf,
             sourceType: metadata.sourceType ?? null,
             locationWorldX: metadata.worldX ?? null,
             locationWorldY: metadata.worldY ?? null,
@@ -665,6 +681,7 @@ export async function POST(
       autoApproved: result.autoApproved,
       matchedGoalId: matchedGoalId,
       autoMatchReason,
+      duplicateImageOf,
       duplicate: false,
       tierUnlocked,
       shot,

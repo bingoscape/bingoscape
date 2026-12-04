@@ -846,6 +846,12 @@ export const submissions = createTable(
     // (`ACCOUNT_LINK_STATUSES` in `@/lib/auto-submission`); null for manual
     // submissions and auto-submissions from before game accounts were tracked.
     accountLinkStatus: varchar("account_link_status", { length: 16 }),
+    // The earlier submission of the same event whose screenshot has the same
+    // bytes (`images.content_hash`); a reused screenshot is never auto-approved.
+    duplicateOfSubmissionId: uuid("duplicate_of_submission_id").references(
+      (): AnyPgColumn => submissions.id,
+      { onDelete: "set null" }
+    ),
     sourceType: varchar("source_type", { length: 100 }), // Type of source: "NPC loot", "Pickpocket", "Event reward", etc.
     locationWorldX: integer("location_world_x"),
     locationWorldY: integer("location_world_y"),
@@ -1080,12 +1086,21 @@ export const eventInvitesRelations = relations(eventInvites, ({ one }) => ({
   }),
 }))
 
-export const images = createTable("images", {
-  id: uuid("id").defaultRandom().primaryKey(),
-  path: varchar("path", { length: 4096 }).notNull(),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-  updatedAt: timestamp("updated_at").defaultNow().notNull(),
-})
+export const images = createTable(
+  "images",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    path: varchar("path", { length: 4096 }).notNull(),
+    // SHA-256 (hex) of the file's bytes, for duplicate detection; null for
+    // images stored before it was recorded.
+    contentHash: varchar("content_hash", { length: 64 }),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => ({
+    contentHashIdx: index("images_content_hash_idx").on(table.contentHash),
+  })
+)
 
 export const imagesRelations = relations(images, ({ many }) => ({
   submissions: many(submissions),
