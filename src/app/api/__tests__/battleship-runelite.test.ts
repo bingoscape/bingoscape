@@ -19,6 +19,7 @@ import {
   teamMembers,
   teamTileSubmissions,
   tiles,
+  users,
 } from "@/server/db/schema"
 import { getBattleshipBoardStateForTeam } from "@/server/battleship"
 import {
@@ -442,11 +443,20 @@ describe("battleship board over the RuneLite API", () => {
 
     async function autoSubmit(userId: string, index = 2, itemId?: number) {
       apiKeyUser.mockResolvedValue(userId)
+      // Auto-approval needs the plugin account to be the profile RSN.
+      await db
+        .update(users)
+        .set({ runescapeName: "Shooter" })
+        .where(eq(users.id, userId))
       const tileId = t[index]!
       const response = await autoSubmitTile(
         imageRequest(
           `http://localhost/api/runelite/tiles/${tileId}/auto-submissions`,
-          { itemId: itemId ?? itemIdOf(index), quantity: 1 }
+          {
+            itemId: itemId ?? itemIdOf(index),
+            quantity: 1,
+            accountName: "Shooter",
+          }
         ),
         tileParams(tileId)
       )

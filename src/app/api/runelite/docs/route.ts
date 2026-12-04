@@ -3,10 +3,12 @@ import { NextResponse } from "next/server"
 // API documentation for the RuneLite plugin
 export async function GET() {
   const apiDocs = {
-    version: "3.0.0",
+    version: "3.1.0",
     baseUrl: "/api/runelite",
     description: "API for the BingoScape RuneLite plugin",
     changelog: {
+      "3.1.0":
+        "Additive. Refused keys answer 401 (403 for a missing scope) with code key_missing | key_unknown | key_revoked | key_expired | key_missing_scope; /auth returns reason. The X-BingoScape-Plugin header is recorded. Auto-submissions accept accountHash and clientEventId (idempotent), and auto-approve only when accountName is the profile RSN; responses carry submissionId, autoMatchReason and duplicate.",
       "3.0.0":
         "Breaking. Removed POST /items/check: no client used it, and it raised goal progress from an item list the caller typed, without a screenshot or review.",
       "2.1.0":
@@ -21,6 +23,12 @@ export async function GET() {
       description:
         "All endpoints require an API key to be passed in the Authorization header as a Bearer token",
       example: "Authorization: Bearer bsn_your_api_key_here",
+      pluginHeader:
+        "X-BingoScape-Plugin: <plugin version> (optional, recorded on the key)",
+      errors: {
+        "401": "{ error, code: 'key_missing' | 'key_unknown' | 'key_revoked' | 'key_expired' }",
+        "403": "{ error, code: 'key_missing_scope' } - e.g. a read-only key on a submission route",
+      },
     },
     endpoints: [
       {
@@ -34,6 +42,8 @@ export async function GET() {
         },
         response: {
           valid: "boolean",
+          reason:
+            "'unknown' | 'revoked' | 'expired' (only when valid is false, with the matching code)",
           user: {
             id: "string",
             name: "string",
@@ -82,7 +92,7 @@ export async function GET() {
           "Cache-Control": "private, no-cache - Sent on 200 and 304",
         },
         errors: {
-          "401": { error: "Invalid API key" },
+          "401": { error: "string", code: "key_* (see authentication.errors)" },
           "404": {
             error: "Bingo not found",
             note: "Unknown id, not a participant of the event, or a hidden bingo seen by a non-manager. These cases are deliberately indistinguishable.",
@@ -156,7 +166,7 @@ export async function GET() {
         response:
           "boardPayload (see dataStructures.boardPayload) plus tierUnlocked and shot. Both are always null on this route: a plain submission never completes a tile.",
         errors: {
-          "401": { error: "Invalid API key" },
+          "401": { error: "string", code: "key_* (see authentication.errors)" },
           "403": {
             codes: ["TIER_LOCKED", "EVENT_NOT_STARTED"],
             note: "See dataStructures.errorCodes",
@@ -173,13 +183,18 @@ export async function GET() {
           formData: {
             image: "file",
             metadata:
-              "string (optional) - JSON: npcId, sourceName, itemId, quantity, accountName, sourceType, worldX, worldY, plane, worldNumber, regionId",
+              "string (optional) - JSON: npcId, sourceName, itemId, quantity, accountName, accountHash (string, RuneLite account hash), clientEventId (string, 1-64 of [A-Za-z0-9_.:-]; a repeat returns the first submission with duplicate: true), sourceType, worldX, worldY, plane, worldNumber, regionId",
           },
         },
         response: {
           "...": "boardPayload (see dataStructures.boardPayload)",
-          autoApproved: "boolean",
+          submissionId: "string",
+          autoApproved:
+            "boolean - Only true when the item matched a goal and accountName is the user's profile RSN (case and space/_/- insensitive)",
           matchedGoalId: "string | null",
+          autoMatchReason:
+            "'rsn_mismatch' | 'no_profile_rsn' | 'no_plugin_rsn' | null - Why a matched item was left pending for review",
+          duplicate: "boolean - True when clientEventId was already submitted",
           tierUnlocked:
             "number | null - Highest tier newly unlocked by this request",
           shot: "{ tileId: string, result: 'hit' | 'miss' | 'sunk' } | null - Battleship only: what the completion did to the team's marks. Null when no tile was newly marked",
@@ -226,7 +241,7 @@ export async function GET() {
         },
         errors: {
           "400": { error: "Invalid cursor" },
-          "401": { error: "Invalid API key" },
+          "401": { error: "string", code: "key_* (see authentication.errors)" },
           "429": { error: "Too many requests (see Retry-After header)" },
         },
       },
@@ -269,7 +284,7 @@ export async function GET() {
         },
         errors: {
           "400": { error: "Invalid cursor" },
-          "401": { error: "Invalid API key" },
+          "401": { error: "string", code: "key_* (see authentication.errors)" },
           "429": { error: "Too many requests (see Retry-After header)" },
         },
       },

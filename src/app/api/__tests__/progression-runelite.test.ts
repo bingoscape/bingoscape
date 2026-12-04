@@ -11,6 +11,7 @@ import { db } from "@/server/db"
 import {
   goalGroups,
   teamTierProgress,
+  users,
 } from "@/server/db/schema"
 import { expectNoSecrets } from "@/server/__tests__/helpers/blind-fixture"
 import {
@@ -125,11 +126,16 @@ describe("progression board over the RuneLite API", () => {
 
   async function autoSubmit(index: number, userId = fx.memberAId) {
     apiKeyUser.mockResolvedValue(userId)
+    // Auto-approval needs the plugin account to be the profile RSN.
+    await db
+      .update(users)
+      .set({ runescapeName: "Climber" })
+      .where(eq(users.id, userId))
     const tileId = fx.tileIds[index]!
     const response = await autoSubmitTile(
       imageRequest(
         `http://localhost/api/runelite/tiles/${tileId}/auto-submissions`,
-        { itemId: fx.itemIdOf(index), quantity: 1 }
+        { itemId: fx.itemIdOf(index), quantity: 1, accountName: "Climber" }
       ),
       tileParams(tileId)
     )

@@ -835,6 +835,13 @@ export const submissions = createTable(
     sourceName: varchar("source_name", { length: 255 }), // Name of source (NPC name, activity, etc.)
     sourceItemId: integer("source_item_id"), // Item ID that triggered the submission
     pluginAccountName: varchar("plugin_account_name", { length: 255 }), // Account name from plugin at time of submission
+    // RuneLite `client.getAccountHash()` at the time of submission (a signed 64-bit number as text).
+    pluginAccountHash: varchar("plugin_account_hash", { length: 32 }),
+    // Plugin-chosen id of the in-game event; a repeat of (submitted_by, client_event_id) returns the first submission.
+    clientEventId: varchar("client_event_id", { length: 64 }),
+    // Why a goal-matched auto-submission was left for review instead of auto-approved
+    // (`AUTO_MATCH_REASONS` in `@/lib/auto-submission`); null when auto-approved or unmatched.
+    autoMatchReason: varchar("auto_match_reason", { length: 32 }),
     sourceType: varchar("source_type", { length: 100 }), // Type of source: "NPC loot", "Pickpocket", "Event reward", etc.
     locationWorldX: integer("location_world_x"),
     locationWorldY: integer("location_world_y"),
@@ -852,6 +859,10 @@ export const submissions = createTable(
     teamTileCreatedAtIdx: index("submission_team_tile_created_at_idx").on(
       table.teamTileSubmissionId,
       table.createdAt
+    ),
+    clientEventUnique: uniqueIndex("submission_client_event_unique").on(
+      table.submittedBy,
+      table.clientEventId
     ),
   })
 )
