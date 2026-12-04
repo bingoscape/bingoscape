@@ -13,6 +13,6 @@ export const RUNELITE_FEATURES = {
   deviceLink: true,
   /** One poll for teammates' drops and team completions (`/v1/feed`). */
   feed: true,
-  /** Server-sent events (`/v1/stream`); not built yet. */
-  stream: false,
+  /** Live team feed as Server-Sent Events (`/v1/stream`). */
+  stream: true,
 } as const

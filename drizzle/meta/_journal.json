@@ -393,6 +393,13 @@
       "when": 1796412772725,
       "tag": "0055_image_content_hash",
       "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "7",
+      "when": 1796413178352,
+      "tag": "0056_runelite_feed_notify",
+      "breakpoints": true
     }
   ]
 }
