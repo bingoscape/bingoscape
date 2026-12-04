@@ -197,10 +197,12 @@ export function apiKeyRejectionResponse(
 export async function requireApiKey(
   req: Request,
   scope: ApiKeyScope = "read"
-): Promise<{ userId: string } | { response: NextResponse }> {
+): Promise<
+  { userId: string; key: AuthenticatedApiKey } | { response: NextResponse }
+> {
   try {
     const check = await authenticateApiRequest(req, scope)
-    if (check.ok) return { userId: check.key.userId }
+    if (check.ok) return { userId: check.key.userId, key: check.key }
     return { response: apiKeyRejectionResponse(check.reason) }
   } catch (error) {
     logger.error({ error }, "Error validating API key")
