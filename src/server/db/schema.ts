@@ -1474,8 +1474,9 @@ export const pluginDevices = createTable(
       .defaultNow()
       .notNull(),
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
-    // `user` (revoked on the website) or `refresh_reuse` (a rotated refresh
-    // token was used again, so the token may have leaked).
+    // `user` (revoked on the website), `plugin` ("Unlink" in the plugin) or
+    // `refresh_reuse` (a rotated refresh token was used again, so the token
+    // may have leaked).
     revokedReason: varchar("revoked_reason", { length: 32 }),
   },
   (table) => ({

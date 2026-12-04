@@ -530,6 +530,9 @@ export const POLICY_REGISTRY: Readonly<Record<string, PolicyEntry>> = {
   [`${R}runelite/v1/device/refresh/route.ts#POST`]: pub(
     "the refresh token in the body is the credential; rotated on use (rate limited per IP)"
   ),
+  [`${R}runelite/v1/device/revoke/route.ts#POST`]: pub(
+    "the device's own refresh or access token is the credential; it can only end that device's link (rate limited per IP)"
+  ),
   // /api/runelite/v1 aliases: the same handlers as the unversioned routes.
   [`${R}runelite/v1/auth/route.ts#POST`]: pub(
     "alias of runelite/auth: the API key in the body is the credential"

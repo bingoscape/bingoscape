@@ -9,6 +9,7 @@ import { eq } from "drizzle-orm"
 
 import { POST as postCode } from "@/app/api/runelite/v1/device/code/route"
 import { POST as postRefresh } from "@/app/api/runelite/v1/device/refresh/route"
+import { POST as postRevoke } from "@/app/api/runelite/v1/device/revoke/route"
 import { POST as postToken } from "@/app/api/runelite/v1/device/token/route"
 import { GET as getEvents } from "@/app/api/runelite/events/route"
 import {
@@ -448,5 +449,64 @@ describe("linked devices", () => {
 
     expect(result.success).toBe(false)
     expect((await eventsWith(tokens.accessToken)).status).toBe(200)
+  })
+})
+
+function revokeFromPlugin(body: unknown, headers: Record<string, string> = {}) {
+  return postRevoke(json("/api/runelite/v1/device/revoke", body, headers))
+}
+
+describe("POST /api/runelite/v1/device/revoke (Unlink in the plugin)", () => {
+  it("ends the device's link on the server with its refresh token", async () => {
+    const tokens = await linkDevice(fixture.memberAId)
+
+    const response = await revokeFromPlugin({ refreshToken: tokens.refreshToken })
+
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ revoked: true })
+    const after = await eventsWith(tokens.accessToken)
+    expect(await after.json()).toMatchObject({ code: "key_revoked" })
+    expect((await refresh(tokens.refreshToken)).status).toBe(400)
+    const device = await db.query.pluginDevices.findFirst({
+      where: eq(pluginDevices.id, tokens.device.id),
+    })
+    expect(device!.revokedReason).toBe("plugin")
+  })
+
+  it("ends the link with the access token when the plugin has no refresh token", async () => {
+    const tokens = await linkDevice(fixture.memberAId)
+
+    const response = await revokeFromPlugin(
+      {},
+      { Authorization: `Bearer ${tokens.accessToken}` }
+    )
+
+    expect(response.status).toBe(200)
+    expect((await eventsWith(tokens.accessToken)).status).toBe(401)
+  })
+
+  it("still ends the link with an expired access token", async () => {
+    const tokens = await linkDevice(fixture.memberAId)
+    await db
+      .update(deviceTokens)
+      .set({ expiresAt: new Date(Date.now() - 1000) })
+      .where(eq(deviceTokens.tokenHash, hashSecret(tokens.accessToken)))
+
+    await revokeFromPlugin({}, { Authorization: `Bearer ${tokens.accessToken}` })
+
+    expect((await refresh(tokens.refreshToken)).status).toBe(400)
+  })
+
+  it("answers revoked: false for a token it does not know, without saying more", async () => {
+    const response = await revokeFromPlugin({ refreshToken: "bsr_never-issued" })
+
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ revoked: false })
+  })
+
+  it("refuses a request without any token", async () => {
+    const response = await revokeFromPlugin({})
+
+    expect(response.status).toBe(400)
   })
 })

@@ -145,7 +145,8 @@ export async function pollDeviceToken(
     if (!row || row.status === "consumed") {
       return { ok: false, error: "invalid_grant" } as const
     }
-    if (row.status === "denied") return { ok: false, error: "access_denied" } as const
+    if (row.status === "denied")
+      return { ok: false, error: "access_denied" } as const
     if (row.status === "pending" && row.expiresAt <= now) {
       return { ok: false, error: "expired_token" } as const
     }
@@ -408,7 +409,11 @@ const DEVICE_LAST_USED_THROTTLE_MS = 60_000
  */
 export async function checkAccessToken(
   token: string,
-  options: { scope?: ApiKeyScope; now?: Date; pluginVersion?: string | null } = {}
+  options: {
+    scope?: ApiKeyScope
+    now?: Date
+    pluginVersion?: string | null
+  } = {}
 ): Promise<ApiKeyCheck> {
   const now = options.now ?? new Date()
   const [row] = await db
@@ -528,7 +533,9 @@ export interface LinkedDevice {
 }
 
 /** The user's linked devices, newest first, revoked ones included. */
-export async function listDevicesForUser(userId: string): Promise<LinkedDevice[]> {
+export async function listDevicesForUser(
+  userId: string
+): Promise<LinkedDevice[]> {
   return db
     .select({
       id: pluginDevices.id,
@@ -554,7 +561,9 @@ export async function revokeDeviceForUser(
     const [row] = await tx
       .select({ id: pluginDevices.id, revokedAt: pluginDevices.revokedAt })
       .from(pluginDevices)
-      .where(and(eq(pluginDevices.id, deviceId), eq(pluginDevices.userId, userId)))
+      .where(
+        and(eq(pluginDevices.id, deviceId), eq(pluginDevices.userId, userId))
+      )
       .for("update")
       .limit(1)
     if (!row) return false
@@ -566,4 +575,34 @@ export async function revokeDeviceForUser(
     }
     return true
   })
+}
+
+/**
+ * Ends a device's link from the plugin ("Unlink"): the device that owns the
+ * refresh token or access token (spent, expired or current) is revoked with
+ * reason `plugin`. Returns false when no device holds the token.
+ */
+export async function revokeDeviceByToken(
+  token: string,
+  now: Date = new Date()
+): Promise<boolean> {
+  const [row] = await db
+    .select({
+      deviceId: deviceTokens.deviceId,
+      revokedAt: pluginDevices.revokedAt,
+    })
+    .from(deviceTokens)
+    .innerJoin(pluginDevices, eq(pluginDevices.id, deviceTokens.deviceId))
+    .where(eq(deviceTokens.tokenHash, hashSecret(token)))
+    .limit(1)
+  if (!row) return false
+  if (!row.revokedAt) {
+    await db
+      .update(pluginDevices)
+      .set({ revokedAt: now, revokedReason: "plugin" })
+      .where(
+        and(eq(pluginDevices.id, row.deviceId), isNull(pluginDevices.revokedAt))
+      )
+  }
+  return true
 }
