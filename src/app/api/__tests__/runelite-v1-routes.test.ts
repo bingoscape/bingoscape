@@ -92,7 +92,7 @@ describe("GET /api/runelite/v1/meta", () => {
     expect(await response.json()).toEqual({
       apiVersion: 1,
       minPluginVersion: expect.stringMatching(/^\d+\.\d+\.\d+$/),
-      features: { deviceLink: true, stream: false },
+      features: { deviceLink: true, feed: true, stream: true },
     })
   })
 })
