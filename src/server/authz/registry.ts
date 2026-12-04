@@ -515,6 +515,9 @@ export const POLICY_REGISTRY: Readonly<Record<string, PolicyEntry>> = {
   [`${R}runelite/v1/me/route.ts#GET`]: apiKey(
     "the credential owner's own profile, Events and Teams"
   ),
+  [`${R}runelite/v1/feed/route.ts#GET`]: apiKey(
+    "drops and completions of the credential owner's own Teams only (getCallerTeamIds)"
+  ),
   [`${R}runelite/v1/device/code/route.ts#POST`]: pub(
     "starts a device link; grants nothing until a signed-in user approves the code (rate limited per IP)"
   ),

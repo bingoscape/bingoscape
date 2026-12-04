@@ -11,6 +11,8 @@ export const MIN_PLUGIN_VERSION = "1.0.0"
 export const RUNELITE_FEATURES = {
   /** Linking with a code (`/v1/device/*`) instead of pasting an API key. */
   deviceLink: true,
+  /** One poll for teammates' drops and team completions (`/v1/feed`). */
+  feed: true,
   /** Server-sent events (`/v1/stream`); not built yet. */
   stream: false,
 } as const
