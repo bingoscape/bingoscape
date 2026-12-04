@@ -247,7 +247,8 @@ export async function openRuneliteStream(
   let safetyPoll: ReturnType<typeof setInterval> | undefined
   let lifetime: ReturnType<typeof setTimeout> | undefined
   let settle: ReturnType<typeof setTimeout> | undefined
-  let unsubscribe: (() => void) | undefined
+  // Set once subscribed; `close` may run before that.
+  const subscribed: { unsubscribe?: () => void } = {}
 
   const write = (text: string) => {
     if (closed || !controller) return
@@ -271,7 +272,7 @@ export async function openRuneliteStream(
     clearInterval(safetyPoll)
     clearTimeout(lifetime)
     clearTimeout(settle)
-    unsubscribe?.()
+    subscribed.unsubscribe?.()
     input.signal.removeEventListener("abort", onAbort)
     try {
       controller?.close()
@@ -339,7 +340,7 @@ export async function openRuneliteStream(
 
   const subscription = await subscribe(handle)
   if (!subscription) return "limit"
-  unsubscribe = subscription
+  subscribed.unsubscribe = subscription
 
   return new ReadableStream<Uint8Array>({
     start(c) {
