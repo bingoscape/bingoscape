@@ -10,7 +10,11 @@ import {
   validateApiKey,
 } from "@/lib/api-auth"
 import { hashApiKey } from "@/lib/api-key"
-import { createApiKeyForUser, revokeApiKeyForUser } from "@/server/api-keys"
+import {
+  createApiKeyForUser,
+  hasActiveApiKey,
+  revokeApiKeyForUser,
+} from "@/server/api-keys"
 import { db } from "@/server/db"
 import { apiKeys, users } from "@/server/db/schema"
 
@@ -311,5 +315,40 @@ describe("requireApiKey (rejection codes and plugin version)", () => {
       where: eq(apiKeys.id, created.id),
     })
     expect(row!.lastPluginVersion).toBeNull()
+  })
+})
+
+describe("hasActiveApiKey", () => {
+  const suffix = Math.random().toString(36).slice(2)
+  let userId: string
+
+  beforeEach(async () => {
+    const [user] = await db
+      .insert(users)
+      .values({ name: "key owner", email: `active-owner-${suffix}@example.test` })
+      .returning({ id: users.id })
+    userId = user!.id
+  })
+
+  afterEach(async () => {
+    await db.delete(users).where(eq(users.id, userId))
+  })
+
+  it("is false without keys and with only revoked or expired keys", async () => {
+    expect(await hasActiveApiKey(userId)).toBe(false)
+    const revoked = await createApiKeyForUser(userId, { name: "r" })
+    await revokeApiKeyForUser(userId, revoked.id)
+    await createApiKeyForUser(userId, {
+      name: "e",
+      expiresAt: new Date(Date.now() - 1000),
+    })
+
+    expect(await hasActiveApiKey(userId)).toBe(false)
+  })
+
+  it("is true with an active key", async () => {
+    await createApiKeyForUser(userId, { name: "a" })
+
+    expect(await hasActiveApiKey(userId)).toBe(true)
   })
 })

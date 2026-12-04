@@ -8,7 +8,7 @@ const navItems = [
   { name: "Overview", href: "/profile" },
   // { name: "Stats", href: "/profile/stats" },
   // { name: "Settings", href: "/profile/settings" },
-  { name: "API Keys", href: "/profile/api-keys" },
+  { name: "RuneLite", href: "/profile/api-keys" },
 ]
 
 export function ProfileNavigation() {

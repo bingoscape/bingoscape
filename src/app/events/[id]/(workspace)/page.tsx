@@ -24,6 +24,8 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { getDraftSummary } from "@/server/draft/queries"
 import { resolveWorkspaceSelection } from "@/lib/workspace-selection"
 import { getNow } from "@/lib/now"
+import { hasActiveApiKey } from "@/server/api-keys"
+import { ConnectRuneLiteCallout } from "@/components/connect-runelite-callout"
 import {
   WORKSPACE_PREFS_COOKIE,
   parseWorkspacePrefs,
@@ -105,6 +107,7 @@ export default async function EventWorkspacePage(props: {
     tierData,
     battleship,
     draftSummary,
+    hasRuneLiteKey,
   ] = await Promise.all([
     calculateEventPrizePool(event.id),
     getEventRules(event.id),
@@ -122,7 +125,11 @@ export default async function EventWorkspacePage(props: {
           userId: session.user.id,
         })
       : Promise.resolve(null),
-    capabilities.canViewDraft ? getDraftSummary(event.id) : Promise.resolve(null),
+    capabilities.canViewDraft
+      ? getDraftSummary(event.id)
+      : Promise.resolve(null),
+    // Only team members submit drops, so only they are asked to connect.
+    currentTeam ? hasActiveApiKey(session.user.id) : Promise.resolve(true),
   ])
 
   // Only the active Board's Tiles are needed on the client; switching Boards
@@ -149,27 +156,30 @@ export default async function EventWorkspacePage(props: {
       battleship={battleship}
       layoutPrefs={layoutPrefs}
       summaryBar={
-        <EventSummaryBar
-          eventId={event.id}
-          title={event.title}
-          startDate={event.startDate}
-          endDate={event.endDate}
-          timezone={event.timezone}
-          totalPrizePool={prizePool.totalPrizePool}
-          minimumBuyIn={event.minimumBuyIn}
-          hasRegistrationDeadline={!!event.registrationDeadline}
-          registrationOpen={registrationOpen}
-          backHref="/events/mine"
-          backLabel="Back to my events"
-          members={{
-            event,
-            capabilities,
-            rules,
-            pendingRegistrationsCount,
-            userClans,
-            draftStatus: draftSummary?.status ?? null,
-          }}
-        />
+        <>
+          {!hasRuneLiteKey && <ConnectRuneLiteCallout context="event" />}
+          <EventSummaryBar
+            eventId={event.id}
+            title={event.title}
+            startDate={event.startDate}
+            endDate={event.endDate}
+            timezone={event.timezone}
+            totalPrizePool={prizePool.totalPrizePool}
+            minimumBuyIn={event.minimumBuyIn}
+            hasRegistrationDeadline={!!event.registrationDeadline}
+            registrationOpen={registrationOpen}
+            backHref="/events/mine"
+            backLabel="Back to my events"
+            members={{
+              event,
+              capabilities,
+              rules,
+              pendingRegistrationsCount,
+              userClans,
+              draftStatus: draftSummary?.status ?? null,
+            }}
+          />
+        </>
       }
       teamsPanel={
         <Suspense fallback={<PanelSkeleton />}>

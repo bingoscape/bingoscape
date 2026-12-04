@@ -1,6 +1,6 @@
 import "server-only"
 
-import { and, eq, isNull } from "drizzle-orm"
+import { and, eq, gt, isNull, or } from "drizzle-orm"
 
 import {
   DEFAULT_API_KEY_SCOPES,
@@ -94,4 +94,23 @@ export async function revokeApiKeyForUser(
       .limit(1)
     return !!existing
   })
+}
+
+/** Whether the user has a key that is neither revoked nor expired. */
+export async function hasActiveApiKey(
+  userId: string,
+  now: Date = new Date()
+): Promise<boolean> {
+  const [row] = await db
+    .select({ id: apiKeys.id })
+    .from(apiKeys)
+    .where(
+      and(
+        eq(apiKeys.userId, userId),
+        isNull(apiKeys.revokedAt),
+        or(isNull(apiKeys.expiresAt), gt(apiKeys.expiresAt, now))
+      )
+    )
+    .limit(1)
+  return !!row
 }
