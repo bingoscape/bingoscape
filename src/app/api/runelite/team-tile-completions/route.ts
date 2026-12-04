@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server"
 import { logger } from "@/lib/logger"
-import { validateApiKey } from "@/lib/api-auth"
+import { requireApiKey } from "@/lib/api-auth"
 import { teamTileCompletionsRateLimiter } from "@/lib/rate-limit"
 import {
   POLL_INTERVAL_MS,
@@ -31,10 +31,9 @@ function respond(body: {
 
 // Poll feed of tiles completed by the caller's teams (including the caller's own)
 export async function GET(req: Request) {
-  const userId = await validateApiKey(req)
-  if (!userId) {
-    return NextResponse.json({ error: "Invalid API key" }, { status: 401 })
-  }
+  const auth = await requireApiKey(req)
+  if ("response" in auth) return auth.response
+  const userId = auth.userId
 
   const rate = teamTileCompletionsRateLimiter(userId)
   if (!rate.allowed) {

@@ -29,7 +29,25 @@ import { battleshipShips, battleshipShipTiles } from "@/server/db/schema"
 
 jest.mock("@/server/auth", () => ({ getServerAuthSession: jest.fn() }))
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }))
-jest.mock("@/lib/api-auth", () => ({ validateApiKey: jest.fn() }))
+// Routes call `requireApiKey`; it answers from the `validateApiKey` mock so
+// the tests pick the caller with `validateApiKey.mockResolvedValue(userId)`.
+jest.mock("@/lib/api-auth", () => {
+  const validateApiKey = jest.fn()
+  return {
+    validateApiKey,
+    requireApiKey: jest.fn(async (...args: unknown[]) => {
+      const userId = (await validateApiKey(...args)) as string | null
+      return userId
+        ? { userId }
+        : {
+            response: Response.json(
+              { error: "Invalid API key", code: "key_unknown" },
+              { status: 401 }
+            ),
+          }
+    }),
+  }
+})
 jest.mock("@/lib/logger", () => ({
   logger: {
     error: jest.fn(),

@@ -8,16 +8,15 @@ import {
   teamMembers,
 } from "@/server/db/schema"
 import { eq } from "drizzle-orm"
-import { validateApiKey } from "@/lib/api-auth"
+import { requireApiKey } from "@/lib/api-auth"
 import { formatBingoData } from "@/lib/bingo-formatter"
 
 // Get all events for the authenticated user
 export async function GET(req: Request) {
   // Validate API key from Authorization header
-  const userId = await validateApiKey(req)
-  if (!userId) {
-    return NextResponse.json({ error: "Invalid API key" }, { status: 401 })
-  }
+  const auth = await requireApiKey(req)
+  if ("response" in auth) return auth.response
+  const userId = auth.userId
 
   try {
     // Get all events where the user is a participant or creator

@@ -1,0 +1,1 @@
+ALTER TABLE "bingoscape-next_api_keys" ADD COLUMN "last_plugin_version" varchar(32);

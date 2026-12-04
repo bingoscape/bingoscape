@@ -1,6 +1,6 @@
 import { type NextRequest, NextResponse } from "next/server"
 import { logger } from "@/lib/logger"
-import { validateApiKey } from "@/lib/api-auth"
+import { requireApiKey } from "@/lib/api-auth"
 import { bingoBoardRateLimiter } from "@/lib/rate-limit"
 import { computeEtag, ifNoneMatchHits } from "@/lib/etag"
 import { db } from "@/server/db"
@@ -21,10 +21,9 @@ export async function GET(
   const params = await props.params
   try {
     // Validate API key
-    const userId = await validateApiKey(request)
-    if (!userId) {
-      return NextResponse.json({ error: "Invalid API key" }, { status: 401 })
-    }
+    const auth = await requireApiKey(request)
+    if ("response" in auth) return auth.response
+    const userId = auth.userId
 
     const rate = bingoBoardRateLimiter(userId)
     if (!rate.allowed) {

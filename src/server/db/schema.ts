@@ -1403,6 +1403,8 @@ export const apiKeys = createTable(
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     lastUsed: timestamp("last_used"),
+    // The `X-BingoScape-Plugin` version last seen with this key.
+    lastPluginVersion: varchar("last_plugin_version", { length: 32 }),
   },
   (table) => ({
     keyHashUnique: uniqueIndex("api_keys_key_hash_unique").on(table.keyHash),

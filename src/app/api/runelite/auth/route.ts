@@ -1,5 +1,9 @@
 import { logger } from "@/lib/logger"
-import { checkApiKey } from "@/lib/api-auth"
+import {
+  API_KEY_REJECTION_CODES,
+  checkApiKey,
+  pluginVersionOf,
+} from "@/lib/api-auth"
 import { limitRequest } from "@/server/rate-limit"
 import { NextResponse } from "next/server"
 import { db } from "@/server/db"
@@ -24,10 +28,21 @@ export async function POST(req: Request) {
 
     const { apiKey } = schema.parse(body)
 
-    // Hash lookup; revoked and expired keys are refused like unknown ones.
-    const check = await checkApiKey(apiKey, { scope: "read" })
+    // Hash lookup. The plugin shows `reason` (unknown, revoked, expired) so
+    // the user knows whether to create a new key.
+    const check = await checkApiKey(apiKey.trim(), {
+      scope: "read",
+      pluginVersion: pluginVersionOf(req),
+    })
     if (!check.ok) {
-      return NextResponse.json({ valid: false }, { status: 401 })
+      return NextResponse.json(
+        {
+          valid: false,
+          reason: check.reason,
+          code: API_KEY_REJECTION_CODES[check.reason],
+        },
+        { status: 401 }
+      )
     }
     const key = check.key
 
@@ -43,7 +58,10 @@ export async function POST(req: Request) {
     })
 
     if (!user) {
-      return NextResponse.json({ valid: false }, { status: 401 })
+      return NextResponse.json(
+        { valid: false, reason: "unknown", code: API_KEY_REJECTION_CODES.unknown },
+        { status: 401 }
+      )
     }
 
     return NextResponse.json({

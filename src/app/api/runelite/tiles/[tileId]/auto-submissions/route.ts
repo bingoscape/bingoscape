@@ -12,7 +12,7 @@ import {
   teamGoalProgress,
 } from "@/server/db/schema"
 import { eq, and, sql } from "drizzle-orm"
-import { validateApiKey } from "@/lib/api-auth"
+import { requireApiKey } from "@/lib/api-auth"
 import {
   assertCanSubmit,
   SubmissionRejectedError,
@@ -68,10 +68,9 @@ export async function POST(
 ) {
   const params = await props.params
   // Validate API key from Authorization header
-  const userId = await validateApiKey(req, "submit")
-  if (!userId) {
-    return NextResponse.json({ error: "Invalid API key" }, { status: 401 })
-  }
+  const auth = await requireApiKey(req, "submit")
+  if ("response" in auth) return auth.response
+  const userId = auth.userId
   const limited = await limitRequest("upload", req, userId)
   if (limited) return limited
 
