@@ -3,10 +3,12 @@ import { NextResponse } from "next/server"
 // API documentation for the RuneLite plugin
 export async function GET() {
   const apiDocs = {
-    version: "3.3.0",
+    version: "3.4.0",
     baseUrl: "/api/runelite",
     description: "API for the BingoScape RuneLite plugin",
     changelog: {
+      "3.4.0":
+        "Additive. POST /v1/device/revoke lets the plugin end its own link. /v1/meta adds minPluginVersionEnforced and features.deviceRevoke; minPluginVersion is configurable. When enforced, routes answer 426 { error, code: 'plugin_update_required', minPluginVersion } to plugins older than the minimum (requests without X-BingoScape-Plugin are served). bsn_ API keys are deprecated (still accepted): /auth returns credential { kind, deprecated } and /v1/me credential.deprecated.",
       "3.3.0":
         "Additive. GET /v1/feed returns teammates' drops and team completions behind one cursor; GET /v1/stream pushes them (and board changes) as Server-Sent Events. /v1/meta advertises features.feed and features.stream. Game accounts: the account hash reported when a device is linked, and accounts played on a linked device, are linked to the user; auto-approval prefers a linked account hash over the RSN (new autoMatchReason account_of_other_user | account_not_linked | duplicate_image). A screenshot already submitted in the event is flagged (duplicateImageOf) and never auto-approved. RuneLite rate limits are shared across server instances; 429 bodies are { error, code: 'RATE_LIMITED' } with Retry-After.",
       "3.2.0":
@@ -31,8 +33,11 @@ export async function GET() {
         "X-BingoScape-Plugin: <plugin version> (optional, recorded on the key)",
       deviceTokens:
         "Linked plugins send a bsa_ access token instead of a bsn_ key. On 401 code token_expired, POST /v1/device/refresh and retry once.",
+      deprecation:
+        "bsn_ API keys are deprecated but still accepted; link the plugin with /v1/device/* instead.",
       errors: {
         "401": "{ error, code: 'key_missing' | 'key_unknown' | 'key_revoked' | 'key_expired' | 'token_expired' }",
+        "426": "{ error, code: 'plugin_update_required', minPluginVersion } - only while the server enforces the minimum plugin version",
         "403": "{ error, code: 'key_missing_scope' } - e.g. a read-only key on a submission route",
       },
     },
@@ -45,9 +50,13 @@ export async function GET() {
         description: "Unauthenticated. What the server supports.",
         response: {
           apiVersion: "number (1)",
-          minPluginVersion: "string - oldest supported plugin version",
+          minPluginVersion:
+            "string - oldest supported plugin version; older plugins should ask the user to update",
+          minPluginVersionEnforced:
+            "boolean - older plugins are refused with 426 plugin_update_required",
           features: {
             deviceLink: "boolean",
+            deviceRevoke: "boolean - POST /v1/device/revoke is available",
             feed: "boolean - GET /v1/feed is available",
             stream: "boolean - GET /v1/stream is available",
           },
@@ -125,6 +134,14 @@ export async function GET() {
         request: { body: { refreshToken: "string" } },
       },
       {
+        path: "/v1/device/revoke",
+        method: "POST",
+        description:
+          "Unlink from the plugin: ends the link of the device holding the refresh token (body) or the access token (Authorization header, may be expired). Always 200 for a well-formed request; revoked is false for an unknown token. 400 without any token.",
+        request: { body: { refreshToken: "string (optional)" } },
+        response: { revoked: "boolean" },
+      },
+      {
         path: "/v1/me",
         method: "GET",
         description:
@@ -140,6 +157,7 @@ export async function GET() {
             kind: "'device' | 'api_key'",
             id: "string",
             name: "string",
+            deprecated: "boolean - true for a legacy api_key",
           },
           events: [
             {
@@ -172,6 +190,10 @@ export async function GET() {
             name: "string",
             runescapeName: "string",
             image: "string",
+          },
+          credential: {
+            kind: "'api_key' | 'device'",
+            deprecated: "boolean - true for a legacy api_key",
           },
         },
       },
