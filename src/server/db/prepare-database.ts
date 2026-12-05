@@ -17,6 +17,8 @@ import { drizzle } from "drizzle-orm/postgres-js"
 import { migrate } from "drizzle-orm/postgres-js/migrator"
 import postgres from "postgres"
 
+import { seedTestDatabase } from "./seed-test-database"
+
 /** The only database name a reset is allowed on. */
 export const RESETTABLE_DATABASE = "bingoscape_test"
 
@@ -38,6 +40,7 @@ export interface PrepareDatabaseOptions {
   env: PrepareDatabaseEnv
   /** Defaults to `drizzle`, relative to the working directory. */
   migrationsFolder?: string
+  /** Runs after a reset. Defaults to the test environment's seed. */
   seed?: Seed
   logger?: PrepareDatabaseLogger
 }
@@ -51,8 +54,6 @@ const consoleLogger: PrepareDatabaseLogger = {
   warn: (m) => console.warn(`[prepare-database] WARNING: ${m}`),
 }
 
-const noSeed: Seed = async () => undefined
-
 const AFTER_RESET_FAILURE =
   "The migrations or the seed failed after the reset: the database was wiped and is now empty or half migrated. " +
   "Fix it by deploying again, with the reset ticked, a branch whose migrations work."
@@ -61,7 +62,7 @@ export async function prepareDatabase({
   databaseUrl,
   env,
   migrationsFolder = "drizzle",
-  seed = noSeed,
+  seed = seedTestDatabase,
   logger = consoleLogger,
 }: PrepareDatabaseOptions): Promise<PrepareDatabaseResult> {
   const sql = postgres(databaseUrl, { max: 1, onnotice: () => undefined })

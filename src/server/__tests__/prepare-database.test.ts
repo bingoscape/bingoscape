@@ -17,6 +17,7 @@ import {
   prepareDatabase,
   type PrepareDatabaseEnv,
 } from "@/server/db/prepare-database"
+import { runRbacVerification, violations } from "@/server/authz/verification"
 import { migrationTags } from "./helpers/migration-db"
 
 jest.setTimeout(120_000)
@@ -197,5 +198,100 @@ describe("prepareDatabase", () => {
 
     // Leave a seeded database behind, as the other tests found it.
     expect(await run(testUrl, RESET)).toEqual({ reset: true })
+  })
+})
+
+describe("the test environment seed", () => {
+  async function counts(url: string) {
+    return withSql(url, async (sql) => {
+      const [row] = await sql<
+        {
+          clans: number
+          events: number
+          boards: number
+          tiles: number
+          teams: number
+          team_members: number
+        }[]
+      >`
+        SELECT
+          (SELECT count(*)::int FROM "bingoscape-next_clans") AS clans,
+          (SELECT count(*)::int FROM "bingoscape-next_events") AS events,
+          (SELECT count(*)::int FROM "bingoscape-next_bingos") AS boards,
+          (SELECT count(*)::int FROM "bingoscape-next_tiles") AS tiles,
+          (SELECT count(*)::int FROM "bingoscape-next_teams") AS teams,
+          (SELECT count(*)::int FROM "bingoscape-next_team_members") AS team_members`
+      return row!
+    })
+  }
+
+  it("fills a reset database with a Clan, an Event, a Board of Tiles and Teams", async () => {
+    await run(testUrl, RESET)
+
+    expect(await counts(testUrl)).toEqual({
+      clans: 1,
+      events: 1,
+      boards: 1,
+      tiles: 25,
+      teams: 2,
+      team_members: 4,
+    })
+    const [board] = await withSql(
+      testUrl,
+      (sql) => sql<
+        {
+          rows: number
+          columns: number
+          tiles: number
+          event_clan: string | null
+        }[]
+      >`
+      SELECT b.rows, b.columns,
+             (SELECT count(*)::int FROM "bingoscape-next_tiles" t WHERE t.bingo_id = b.id) AS tiles,
+             e.clan_id AS event_clan
+      FROM "bingoscape-next_bingos" b
+      JOIN "bingoscape-next_events" e ON e.id = b.event_id`
+    )
+    expect(board).toMatchObject({ rows: 5, columns: 5, tiles: 25 })
+    expect(board!.event_clan).not.toBeNull()
+  })
+
+  it("passes every RBAC verification check (owners are admins, Team members are participants, the ledger matches)", async () => {
+    await run(testUrl, RESET)
+
+    const results = await withSql(testUrl, (sql) =>
+      runRbacVerification(
+        async (query) =>
+          [...(await sql.unsafe(query))] as Record<string, unknown>[]
+      )
+    )
+    expect(violations(results, "error")).toEqual([])
+  })
+
+  it("creates no account anyone can sign in with", async () => {
+    await run(testUrl, RESET)
+
+    const signInable = await withSql(
+      testUrl,
+      (sql) => sql`
+      SELECT u.id FROM "bingoscape-next_user" u
+      WHERE u.email IS NOT NULL OR u.password IS NOT NULL
+         OR EXISTS (SELECT 1 FROM "bingoscape-next_account" a WHERE a.user_id = u.id)
+         OR EXISTS (SELECT 1 FROM "bingoscape-next_auth_account" a WHERE a.user_id = u.id)`
+    )
+    expect(signInable).toEqual([])
+  })
+
+  it("leaves exactly one copy after two resets in a row", async () => {
+    await run(testUrl, RESET)
+    await run(testUrl, RESET)
+
+    expect((await counts(testUrl)).events).toBe(1)
+  })
+
+  it("seeds nothing when the database is not reset", async () => {
+    await run(otherUrl, RESET)
+
+    expect(await counts(otherUrl)).toMatchObject({ clans: 0, events: 0 })
   })
 })
