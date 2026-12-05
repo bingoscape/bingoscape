@@ -84,4 +84,11 @@ ENV PORT=3000
 # server.js is created by next build from the standalone output
 # https://nextjs.org/docs/pages/api-reference/config/next-config-js/output
 ENV HOSTNAME="0.0.0.0"
+
+# The build this image was made from, shown by the environment banner where
+# ENV_BANNER is set (#282). Last, so a new commit only rebuilds this layer.
+ARG GIT_REF=""
+ARG GIT_SHA=""
+ENV GIT_REF=$GIT_REF GIT_SHA=$GIT_SHA
+
 CMD ["node", "server.js"]

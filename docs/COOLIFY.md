@@ -67,12 +67,13 @@ deploys.
 | `HOST_OSRS_IMAGE_CACHE_DIR`                  | `/data/bingoscape/<env>/osrs-image-cache`                                                                                                   |
 | `SUPER_ADMIN_EMAILS`                         | staging: only the operator                                                                                                                  |
 | `NOINDEX`                                    | staging and test: `1`. Every response then sends `X-Robots-Tag: noindex, nofollow` and `/robots.txt` disallows everything                       |
+| `ENV_BANNER`                                 | test: `TEST`, staging: `STAGING`, production: unset. Shows a banner with the label, branch and commit (`GIT_REF`, `GIT_SHA`, baked into the image by CI) |
 | `ALLOW_DB_RESET`                             | **test only**: `1`. Lets the migrator reset the database (see [Test environment](#test-environment)). Never set it on staging or production |
 | `RESET_DB`                                   | test only; `0` at rest. A deploy to test with the reset sets it to `1` and back to `0` when it ends                                         |
 | optional                                     | `GITHUB_*`, `GOOGLE_*`, `RBAC_READ_POLICY`, `CSP_MODE`, `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY`, `OSRS_WIKI_CONTACT_EMAIL`, `OSRS_IMAGE_PROXY` |
 
 What each variable does is in the Configuration section of the
-[README](../README.md#configuration). `NOINDEX`, `CSP_MODE`,
+[README](../README.md#configuration). `NOINDEX`, `ENV_BANNER`, `CSP_MODE`,
 `RBAC_READ_POLICY` and `OSRS_IMAGE_PROXY` are read at runtime: change them in
 Coolify and restart the resource, no new image needed. Set
 `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY` (`openssl rand -base64 32`), or open
@@ -198,7 +199,8 @@ tick **Deploy to test**. The branch runs the usual checks and image build,
 then the _Deploy to test_ job deploys its `sha-<short>`. Only branches of this
 repository can be deployed (a manual run needs write access); deploys queue
 behind each other. The repository's **Deployments** page (environment `test`)
-shows which branch and commit was deployed last.
+shows which branch and commit was deployed last, and the banner at the top of
+every page (`ENV_BANNER=TEST`) shows the branch and commit running now.
 
 **Database:** **Reset the test database** is ticked by default. The migrator
 then drops the `public` and `drizzle` schemas, runs every migration and seeds
@@ -246,7 +248,7 @@ the test resource for full access. The companion plugin can be pointed at
    - Domain of the `app` service: `https://test.bingoscape.org:3000`.
    - **Connect to Predefined Network** on.
    - Environment variables as in the table above, with
-     `NEXTAUTH_URL=https://test.bingoscape.org`, `NOINDEX=1`,
+     `NEXTAUTH_URL=https://test.bingoscape.org`, `NOINDEX=1`, `ENV_BANNER=TEST`,
      `ALLOW_DB_RESET=1`, `RESET_DB=0` (each deploy with the reset sets it to
      `1` and back to `0`), staging's `DISCORD_CLIENT_ID` and
      `DISCORD_CLIENT_SECRET`, new `NEXTAUTH_SECRET`, `CRON_SECRET` and
@@ -265,11 +267,14 @@ the test resource for full access. The companion plugin can be pointed at
 6. **GitHub:** create the environment `test` (any branch may deploy, no
    required reviewers) with `COOLIFY_URL`, `COOLIFY_APP_UUID` (the test
    resource) and `COOLIFY_TOKEN` ([GitHub settings](#github-settings)).
-7. **Check it:** run _CI/CD_ on a branch with **Deploy to test** and the reset
+7. **Staging:** set `ENV_BANNER=STAGING` on the staging resource and restart
+   it. Never set `ENV_BANNER` on production.
+8. **Check it:** run _CI/CD_ on a branch with **Deploy to test** and the reset
    ticked. The `migrate` log shows `Resetting database "bingoscape_test"`,
    then the migrations and the seed; sign in with Discord. `RESET_DB` on the
    resource is `0` again. Run it again with the reset unticked: the log shows
    no reset and your data is still there.
+   The banner at the top of every page shows `TEST · <branch> @ <commit>`.
 
 ## Backups
 

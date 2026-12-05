@@ -154,6 +154,10 @@ jobs:
           push: ${{ env.PUBLISH == 'true' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          # Shown by the environment banner on test and staging (#282)
+          build-args: |
+            GIT_REF=${{ github.head_ref || github.ref_name }}
+            GIT_SHA=${{ github.event.pull_request.head.sha || github.sha }}
           cache-from: type=registry,ref=${{ env.IMAGE }}:buildcache
           cache-to: ${{ env.PUBLISH == 'true' && format('type=registry,ref={0}:buildcache,mode=max', env.IMAGE) || '' }}
 

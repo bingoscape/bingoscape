@@ -1,3 +1,4 @@
+import { EnvironmentBanner } from "@/components/environment-banner"
 import { Navbar } from "@/components/navbar"
 import {
   PROXY_DISABLED_GLOBAL,
@@ -63,6 +64,7 @@ export default async function RootLayout({
       ) : null}
       <body>
         <ThemeProvider attribute="class" defaultTheme="dark" enableSystem>
+          <EnvironmentBanner />
           <Navbar isSuperAdminUser={isSuperAdminUser} />
           <RunescapeLinkPrompt />
           {children}
