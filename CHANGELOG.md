@@ -7,12 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-05
+
 ### Added
 
+- **Link RuneLite with a code (#278).** The plugin's "Link account" shows a short code and opens `bingoscape.org/link`; the Player approves it on the new RuneLite page (`/profile/runelite`), which shows the device, game account and what the plugin may do, then "RuneLite is connected" once the plugin picked up its tokens. Uses the OAuth 2.0 device flow: `/api/runelite/v1/device/code`, `/token` and `/refresh`, a 1-hour access token (`bsa_`) and a 90-day rotating refresh token (`bsr_`, reuse revokes the device), all stored hashed. The page lists linked RuneLite clients with "Unlink"; pasting an API key moved under "Advanced". Migration 0052 (additive)
+- **RuneLite API `/v1` (#278, #283).** `/api/runelite/v1/*` aliases every RuneLite route and adds `/v1/meta` (features, minimum plugin version), `/v1/me` (identity, events and teams, ETag), `/v1/feed` (drops and completions with one cursor) and `/v1/stream` (server-sent events driven by PostgreSQL NOTIFY, migration 0056). Older plugins keep polling the old routes. API docs 3.4.0
+- **Game accounts (#283).** `plugin_accounts` records the OSRS accounts (RuneLite account hash) each Player played with the plugin and follows name changes; automatic approval goes by the linked account. Migration 0054 (additive)
+- **Reused screenshots are flagged (#283).** Every submission image gets a SHA-256 content hash; a screenshot already used in the same Event is never auto-approved and reviewers see a notice. Migration 0055 (additive); older images have no hash
+- **Unlink from the plugin revokes the device (#284).** `POST /api/runelite/v1/device/revoke` takes the refresh token (or an expired access token)
+- **Minimum plugin version (#284).** `RUNELITE_MIN_PLUGIN_VERSION` (default `1.0.0`) is advertised in `/v1/meta`; with `RUNELITE_ENFORCE_MIN_PLUGIN_VERSION=on` (off by default) older plugins get `426 plugin_update_required`. Requests without the `X-BingoScape-Plugin` header are always served
+- **RuneLite metrics (#284).** `/super-admin/runelite` shows linking (started, linked, time to link), connected participants, game account match rate, auto vs manual approvals and reversals, duplicates and requests per user-hour by credential and plugin version. Migration 0057 (additive): `runelite_usage_hourly` and `submissions.auto_approved_at`
+- **Connect RuneLite on the website (#277).** One-click "Create RuneLite key" (since #284 the primary action is "Link RuneLite"), next steps after creating a key, honest copy feedback, a read-only warning, the profile tab renamed "RuneLite", and a neutral "Connect RuneLite" callout on `/profile` and the Event workspace
 - **`NOINDEX` for staging (#270).** With `NOINDEX=1` every response through the proxy sends `X-Robots-Tag: noindex, nofollow` and `/robots.txt` disallows all crawlers; without it `/robots.txt` allows everything. Read per request (proxy and a dynamic `src/app/robots.ts`), not at build time, because staging and production run the same image.
 
 ### Changed
 
+- **Automatic approval checks the game account (#277, #283, #290).** A matched drop is auto-approved only when it comes from a game account linked to the Player, or, for Players with a pasted API key and no linked account, when the plugin's account name matches the profile RSN (case, spaces, `_` and `-` alike). Every other matched drop waits for a reviewer, who sees why (`auto_match_reason`, migration 0051). **Existing plugin installs see more drops go to review**: before, any matching item was approved. Players with no RSN on their profile should set it
+- **RuneLite errors say why a key was refused (#277).** RuneLite routes answer 401 with a `code` (`key_missing`, `key_unknown`, `key_revoked`, `key_expired`) and 403 `key_missing_scope` for a read-only key that submits; `/api/runelite/auth` returns the `reason`. The plugin version header is stored on the key (migration 0050)
+- **Auto-submissions are idempotent (#277).** An optional `clientEventId` per drop; sending it again returns the first submission with `duplicate: true` (migration 0051)
+- **RSNs may contain `-` and `_` (#277)**
+- **`POST /api/runelite/keys` accepts scopes and an expiry (#277)**, like the profile page
+- **Legacy API keys are deprecated, not disabled (#284).** `/auth` and `/v1/me` mark `bsn_` keys as deprecated; the API keys page shows a notice and "Legacy" badges and still creates them under "Create legacy key". Cut-over criteria are in `docs/agents/plugin-connection/HANDOFF-PHASE-3.md`
+- **Rate limits are stored in PostgreSQL (#283).** RuneLite routes and uploads count in `rate_limit_counters` (migration 0053), so the limits hold across instances. Code lookup and approval on the RuneLite page are limited per user
+- **`/api/runelite/events` loads teams in one query (#283)** instead of one per event
 - **Game accounts are trusted only for a reason (#290).** A linked RuneLite plugin no longer links every game account it reports. An account becomes linked when the plugin reported it with the link code the Player approved, when a linked plugin reports it under the Player's profile RSN, or when the Player links it on the RuneLite page; any other account is only recorded as seen, and its matched drops wait for a reviewer (`account_not_linked`). The RuneLite page lists every game account the Player played with link/unlink buttons, and shows an account linked to another Player as claimed. Unlinking keeps the row and past submissions; an unlinked account is not linked again by an RSN match. A super admin can look up an account hash on `/super-admin/runelite` and unlink it from a Player (audited as `user.unlink_game_account`). After Approve or Deny the RuneLite page keeps showing the code's outcome ("Approved. Waiting for RuneLite…", "RuneLite is connected", "RuneLite was not linked") instead of "not found or expired", also on reload. Migration 0058 (additive): `plugin_accounts.unlinked_at` and `unlinked_by`. The plugin API is unchanged
 - **`POST /api/runelite/auth` answers 400 for a missing JSON body** (was 500)
 
