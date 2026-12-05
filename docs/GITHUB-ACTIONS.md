@@ -9,6 +9,7 @@ pull request ──► check (lint, tsc, tests) + test build of both images     
 
 push to main ──► check ──► build + push :main and :sha-<short> ──► deploy sha-<short> to staging
 tag v1.2.3   ──► check ──► build + push :1.2.3 :1.2 :1 :latest :sha-<short>
+manual run   ──► check ──► build + push :sha-<short> ──► (Deploy to test ticked) deploy it to test
 
 Deploy to Production (Coolify) ──► backup ──► set IMAGE_TAG ──► Coolify deploy (migrate, then app)
    by hand: pick sha-<short> or 1.2.3
@@ -32,6 +33,14 @@ Dependency updates come from Dependabot (`.github/dependabot.yml`): weekly PRs f
    - otherwise: pushes the image to GHCR, using the registry build cache (`:buildcache` tags),
    - the app image additionally gets a build provenance attestation.
 3. **`deploy-staging`** - only on a push to `main`, after both `build` jobs. Runs in the GitHub environment `staging` and calls `scripts/coolify-deploy.sh` with `IMAGE_TAG=sha-<short>` of the pushed commit. Deploys never overlap (`deploy-staging` concurrency group) and are never cancelled halfway.
+4. **`deploy-test`** - only on a manual run with **Deploy to test** ticked, after both `build` jobs (#279). Runs in the GitHub environment `test` and calls `scripts/coolify-deploy.sh` with `IMAGE_TAG=sha-<short>` of the branch's commit and `COOLIFY_SET_ENVS=RESET_DB=1` (or `0` when **Reset the test database** is unticked). Deploys queue in the `deploy-test` concurrency group and are never cancelled halfway. See [COOLIFY.md](./COOLIFY.md#test-environment).
+
+#### Manual run inputs
+
+| Input            | Default | Effect                                                                                  |
+| ---------------- | ------- | --------------------------------------------------------------------------------------- |
+| `deploy_to_test` | off     | deploy the branch to `test.bingoscape.org` after the checks and the build               |
+| `reset_db`       | on      | with `deploy_to_test`: wipe, migrate and seed the test database. Untick to keep its data |
 
 ### Image tags
 
@@ -81,7 +90,7 @@ A rollback restores the **app only**. Migrations are not reverted. Write migrati
 
 ### GitHub environments, variables and secrets
 
-Create the environments `staging` and `production` (**Settings -> Environments**). Their variables and the `COOLIFY_TOKEN` secret are listed in [GITHUB-SECRETS.md](./GITHUB-SECRETS.md). Protection rules (required reviewers, deployment branches) can be added to `production`.
+Create the environments `staging`, `production` and `test` (**Settings -> Environments**). Their variables and the `COOLIFY_TOKEN` secret are listed in [GITHUB-SECRETS.md](./GITHUB-SECRETS.md). Protection rules (required reviewers, deployment branches) can be added to `production`.
 
 The app's own configuration (database URL, auth secrets, OAuth apps, ...) is not stored in GitHub. It lives in the environment variables of each Coolify resource ([COOLIFY.md](./COOLIFY.md)).
 

@@ -1,0 +1,183 @@
+/**
+ * @jest-environment node
+ *
+ * The migrator's prepare-database command (#279): resets the test environment
+ * database only when every guard holds, then migrates, then seeds after a
+ * reset. Runs against its own PostgreSQL container: the guard requires the
+ * database name `bingoscape_test`, which is also the name of the shared Jest
+ * database, and wiping that one would break the other test files.
+ */
+import {
+  PostgreSqlContainer,
+  type StartedPostgreSqlContainer,
+} from "@testcontainers/postgresql"
+import postgres from "postgres"
+
+import {
+  prepareDatabase,
+  type PrepareDatabaseEnv,
+} from "@/server/db/prepare-database"
+import { migrationTags } from "./helpers/migration-db"
+
+jest.setTimeout(120_000)
+
+const RESET: PrepareDatabaseEnv = { ALLOW_DB_RESET: "1", RESET_DB: "1" }
+
+let container: StartedPostgreSqlContainer
+let testUrl: string
+let otherUrl: string
+
+beforeAll(async () => {
+  container = await new PostgreSqlContainer("postgres:18-alpine")
+    .withDatabase("bingoscape_test")
+    .start()
+  testUrl = container.getConnectionUri()
+  const admin = postgres(testUrl, { max: 1 })
+  await admin.unsafe(`CREATE DATABASE "bingoscape_staging"`)
+  await admin.end()
+  const url = new URL(testUrl)
+  url.pathname = "/bingoscape_staging"
+  otherUrl = url.toString()
+})
+
+afterAll(async () => {
+  await container.stop()
+})
+
+const silent = { info: () => undefined, warn: () => undefined }
+
+async function run(databaseUrl: string, env: PrepareDatabaseEnv) {
+  return prepareDatabase({ databaseUrl, env, logger: silent })
+}
+
+async function withSql<T>(url: string, fn: (sql: postgres.Sql) => Promise<T>) {
+  const sql = postgres(url, { max: 1, onnotice: () => undefined })
+  try {
+    return await fn(sql)
+  } finally {
+    await sql.end()
+  }
+}
+
+async function appliedMigrations(url: string): Promise<number> {
+  return withSql(url, async (sql) => {
+    const [row] = await sql<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations`
+    return row!.n
+  })
+}
+
+/** Adds a row the app never creates, so a wipe is visible. */
+async function plantMarker(url: string) {
+  await withSql(url, async (sql) => {
+    await sql`
+      INSERT INTO "bingoscape-next_user" (id, name, email)
+      VALUES ('00000000-0000-4000-8000-00000000beef', 'Marker', 'marker@example.invalid')
+      ON CONFLICT (id) DO NOTHING`
+  })
+}
+
+async function markerExists(url: string): Promise<boolean> {
+  return withSql(url, async (sql) => {
+    const rows = await sql`
+      SELECT 1 FROM "bingoscape-next_user" WHERE id = '00000000-0000-4000-8000-00000000beef'`
+    return rows.length > 0
+  })
+}
+
+describe("prepareDatabase", () => {
+  it("migrates an empty database without resetting it", async () => {
+    const result = await run(testUrl, {})
+
+    expect(result).toEqual({ reset: false })
+    expect(await appliedMigrations(testUrl)).toBe(migrationTags().length)
+  })
+
+  it.each<[string, PrepareDatabaseEnv]>([
+    ["no reset variables", {}],
+    ["only RESET_DB", { RESET_DB: "1" }],
+    ["only ALLOW_DB_RESET", { ALLOW_DB_RESET: "1" }],
+    ["RESET_DB=0", { ALLOW_DB_RESET: "1", RESET_DB: "0" }],
+    ["ALLOW_DB_RESET=true", { ALLOW_DB_RESET: "true", RESET_DB: "1" }],
+  ])("keeps the data with %s", async (_, env) => {
+    await plantMarker(testUrl)
+
+    const result = await run(testUrl, env)
+
+    expect(result).toEqual({ reset: false })
+    expect(await markerExists(testUrl)).toBe(true)
+    expect(await appliedMigrations(testUrl)).toBe(migrationTags().length)
+  })
+
+  it("keeps the data of a database not named bingoscape_test, even with both flags", async () => {
+    const warnings: string[] = []
+    await run(otherUrl, {})
+    await plantMarker(otherUrl)
+
+    const result = await prepareDatabase({
+      databaseUrl: otherUrl,
+      env: RESET,
+      logger: { info: () => undefined, warn: (m) => warnings.push(m) },
+    })
+
+    expect(result).toEqual({ reset: false })
+    expect(await markerExists(otherUrl)).toBe(true)
+    expect(warnings.join("\n")).toContain("bingoscape_staging")
+  })
+
+  it("wipes, migrates and seeds bingoscape_test when every guard holds", async () => {
+    await plantMarker(testUrl)
+    const seed = jest.fn(async () => undefined)
+
+    const result = await prepareDatabase({
+      databaseUrl: testUrl,
+      env: RESET,
+      logger: silent,
+      seed,
+    })
+
+    expect(result).toEqual({ reset: true })
+    expect(await markerExists(testUrl)).toBe(false)
+    expect(await appliedMigrations(testUrl)).toBe(migrationTags().length)
+    expect(seed).toHaveBeenCalledTimes(1)
+  })
+
+  it("does not seed without a reset", async () => {
+    const seed = jest.fn(async () => undefined)
+
+    await prepareDatabase({
+      databaseUrl: testUrl,
+      env: {},
+      logger: silent,
+      seed,
+    })
+
+    expect(seed).not.toHaveBeenCalled()
+  })
+
+  it("resets twice in a row", async () => {
+    expect(await run(testUrl, RESET)).toEqual({ reset: true })
+    expect(await run(testUrl, RESET)).toEqual({ reset: true })
+    expect(await appliedMigrations(testUrl)).toBe(migrationTags().length)
+  })
+
+  it("recovers a database left behind by another branch's migrations", async () => {
+    await withSql(testUrl, async (sql) => {
+      await sql`CREATE TABLE "bingoscape-next_other_branch" (id text PRIMARY KEY)`
+      await sql`
+        INSERT INTO drizzle.__drizzle_migrations (hash, created_at)
+        VALUES ('from-another-branch', 9999999999999)`
+    })
+
+    expect(await run(testUrl, RESET)).toEqual({ reset: true })
+
+    expect(await appliedMigrations(testUrl)).toBe(migrationTags().length)
+    const leftovers = await withSql(
+      testUrl,
+      (sql) => sql`
+      SELECT 1 FROM information_schema.tables
+      WHERE table_name = 'bingoscape-next_other_branch'`
+    )
+    expect(leftovers).toHaveLength(0)
+  })
+})

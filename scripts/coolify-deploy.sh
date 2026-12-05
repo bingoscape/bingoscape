@@ -6,7 +6,7 @@
 #
 # Flow:
 #   1. optional: take a database backup now and wait until it succeeded
-#   2. set IMAGE_TAG on the Coolify resource
+#   2. set IMAGE_TAG (and any COOLIFY_SET_ENVS) on the Coolify resource
 #   3. start a deployment and wait until it finished
 # Coolify runs `migrate` before `app` (docker-compose.coolify.yml); a failed
 # migration or an unhealthy app fails the deployment, and this script fails
@@ -22,6 +22,9 @@
 #   COOLIFY_BACKUP_UUID optional  UUID of the database's scheduled backup
 #   DEPLOY_TIMEOUT      optional  seconds, default 900
 #   BACKUP_TIMEOUT      optional  seconds, default 900
+#   COOLIFY_SET_ENVS    optional  more variables to set on the resource before
+#                                 deploying, space separated KEY=VALUE pairs
+#                                 (e.g. "RESET_DB=1" for the test environment)
 # =============================================================================
 set -euo pipefail
 
@@ -43,6 +46,11 @@ fi
 case "$IMAGE_TAG" in
     main | latest) die "IMAGE_TAG must be immutable (sha-<short> or a release tag), not '$IMAGE_TAG'." ;;
 esac
+read -r -a SET_ENVS <<< "${COOLIFY_SET_ENVS:-}"
+for pair in "${SET_ENVS[@]}"; do
+    [[ "$pair" =~ ^[A-Z][A-Z0-9_]*=[A-Za-z0-9_.-]*$ ]] ||
+        die "Invalid COOLIFY_SET_ENVS entry '$pair'. Allowed: KEY=VALUE, KEY in upper case, VALUE of letters, digits, '_', '.', '-'."
+done
 
 # The token goes to curl through a private header file, never the command line
 # (where other processes could read it).
@@ -99,10 +107,17 @@ if [ -n "${COOLIFY_DB_UUID:-}" ] || [ -n "${COOLIFY_BACKUP_UUID:-}" ]; then
     backup_now
 fi
 
-log "Setting IMAGE_TAG=$IMAGE_TAG"
-api PATCH "/applications/$COOLIFY_APP_UUID/envs" \
-    "$(jq -cn --arg v "$IMAGE_TAG" '{key: "IMAGE_TAG", value: $v}')" > /dev/null ||
-    die "Could not set IMAGE_TAG"
+set_env() {
+    log "Setting $1=$2"
+    api PATCH "/applications/$COOLIFY_APP_UUID/envs" \
+        "$(jq -cn --arg k "$1" --arg v "$2" '{key: $k, value: $v}')" > /dev/null ||
+        die "Could not set $1"
+}
+
+set_env IMAGE_TAG "$IMAGE_TAG"
+for pair in "${SET_ENVS[@]}"; do
+    set_env "${pair%%=*}" "${pair#*=}"
+done
 
 log "Starting the deployment"
 deployment="$(api POST "/deploy?uuid=$COOLIFY_APP_UUID" | jq -r '.deployments[0].deployment_uuid // empty')" ||

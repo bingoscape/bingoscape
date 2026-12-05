@@ -5,6 +5,8 @@ name: CI/CD
 # Tag v*.*.*: the same checks, then publish semver tags and :latest.
 # Push to main also deploys the new sha-<short> image to staging on Coolify.
 # Production deploys are manual (deploy-coolify.yml) and pick one of these tags.
+# Manual run on any branch: the same checks, then publish :sha-<short>; with
+# "Deploy to test" ticked, also deploy it to the test environment (#279).
 on:
   pull_request:
     branches: [main]
@@ -12,6 +14,15 @@ on:
     branches: [main]
     tags: ["v*.*.*"]
   workflow_dispatch:
+    inputs:
+      deploy_to_test:
+        description: "Deploy this branch to the test environment (test.bingoscape.org)"
+        type: boolean
+        default: false
+      reset_db:
+        description: "Reset the test database (wipe, migrate, seed). Untick to keep the data of an earlier deploy of the same branch."
+        type: boolean
+        default: true
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -177,3 +188,35 @@ jobs:
           COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}
           SHA: ${{ github.sha }}
         run: IMAGE_TAG="sha-${SHA::7}" scripts/coolify-deploy.sh
+
+  # A feature branch on the shared test slot (#279): only by hand, only for
+  # branches of this repository (a manual run always is). Deploys queue
+  # behind each other; the last one wins the slot.
+  deploy-test:
+    name: Deploy to test
+    needs: build
+    if: github.event_name == 'workflow_dispatch' && inputs.deploy_to_test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: test
+      url: https://test.bingoscape.org
+    concurrency:
+      group: deploy-test
+      cancel-in-progress: false
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Deploy this commit to test
+        env:
+          COOLIFY_URL: ${{ vars.COOLIFY_URL }}
+          COOLIFY_APP_UUID: ${{ vars.COOLIFY_APP_UUID }}
+          COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}
+          SHA: ${{ github.sha }}
+          RESET_DB: ${{ inputs.reset_db && '1' || '0' }}
+        run: |
+          echo "Deploying ${GITHUB_REF_NAME} (sha-${SHA::7}) to test, RESET_DB=${RESET_DB}"
+          IMAGE_TAG="sha-${SHA::7}" COOLIFY_SET_ENVS="RESET_DB=${RESET_DB}" scripts/coolify-deploy.sh
