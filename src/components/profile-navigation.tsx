@@ -8,7 +8,7 @@ const navItems = [
   { name: "Overview", href: "/profile" },
   // { name: "Stats", href: "/profile/stats" },
   // { name: "Settings", href: "/profile/settings" },
-  { name: "API Keys", href: "/profile/api-keys" },
+  { name: "RuneLite", href: "/profile/runelite" },
 ]
 
 export function ProfileNavigation() {
@@ -17,7 +17,10 @@ export function ProfileNavigation() {
   return (
     <nav className="flex items-center space-x-1 mb-8 overflow-x-auto border-b border-border/40 pb-2">
       {navItems.map((item) => {
-        const isActive = pathname === item.href
+        // The legacy API keys page belongs to the RuneLite tab.
+        const isActive =
+          pathname === item.href ||
+          (item.href === "/profile/runelite" && pathname === "/profile/api-keys")
         return (
           <Link
             key={item.href}

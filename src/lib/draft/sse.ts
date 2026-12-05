@@ -32,7 +32,7 @@ export const DRAFT_STREAM_EVENTS = {
 export type DraftByeReason = "cap" | "shutdown" | "done" | "error"
 
 export interface SseFrame {
-  id?: number
+  id?: number | string
   event?: string
   data?: unknown
   /** Reconnection delay the browser should use, in milliseconds. */

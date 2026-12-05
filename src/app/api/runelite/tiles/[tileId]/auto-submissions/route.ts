@@ -12,7 +12,7 @@ import {
   teamGoalProgress,
 } from "@/server/db/schema"
 import { eq, and, sql } from "drizzle-orm"
-import { validateApiKey } from "@/lib/api-auth"
+import { requireApiKey } from "@/lib/api-auth"
 import {
   assertCanSubmit,
   SubmissionRejectedError,
@@ -34,6 +34,21 @@ import { battleshipShot } from "@/lib/battleship-marks"
 import { getBattleshipBoardStateForTeam } from "@/server/battleship"
 import { getTierLockForSubmit, tierLockedBody } from "@/server/tier-progression"
 import { checkAndAutoCompleteTile } from "@/server/tile-completion"
+import {
+  findSubmissionWithImage,
+  imageContentHash,
+} from "@/server/submission-images"
+import {
+  recordPluginAccount,
+  type PluginAccountResult,
+} from "@/server/plugin-accounts"
+import { rsnMatches } from "@/lib/rsn"
+import {
+  ACCOUNT_HASH_PATTERN,
+  CLIENT_EVENT_ID_PATTERN,
+  autoApprovalDecision,
+  type AutoMatchReason,
+} from "@/lib/auto-submission"
 
 // Type definition for auto-submission metadata
 interface AutoSubmissionMetadata {
@@ -48,6 +63,24 @@ interface AutoSubmissionMetadata {
   plane?: number
   worldNumber?: number
   regionId?: number
+  /** RuneLite `client.getAccountHash()`, as text (it does not fit a JS number). */
+  accountHash?: string | number
+  /** Plugin-chosen id of the in-game event; a repeat returns the first submission. */
+  clientEventId?: string
+}
+
+/** True for a unique-constraint violation (PostgreSQL 23505), also when wrapped by Drizzle. */
+function isUniqueViolation(error: unknown): boolean {
+  const codeOf = (e: unknown) =>
+    typeof e === "object" && e !== null && "code" in e
+      ? (e as { code: unknown }).code
+      : undefined
+  if (codeOf(error) === "23505") return true
+  const cause =
+    typeof error === "object" && error !== null && "cause" in error
+      ? (error as { cause: unknown }).cause
+      : undefined
+  return codeOf(cause) === "23505"
 }
 
 const UPLOAD_DIR = path.join(process.cwd(), "public", "uploads")
@@ -68,10 +101,10 @@ export async function POST(
 ) {
   const params = await props.params
   // Validate API key from Authorization header
-  const userId = await validateApiKey(req, "submit")
-  if (!userId) {
-    return NextResponse.json({ error: "Invalid API key" }, { status: 401 })
-  }
+  const auth = await requireApiKey(req, "submit")
+  if ("response" in auth) return auth.response
+  const userId = auth.userId
+  const viaLinkedDevice = auth.key.kind === "device"
   const limited = await limitRequest("upload", req, userId)
   if (limited) return limited
 
@@ -109,6 +142,24 @@ export async function POST(
         )
       }
     }
+
+    const clientEventId = metadata.clientEventId ?? null
+    if (
+      clientEventId !== null &&
+      (typeof clientEventId !== "string" ||
+        !CLIENT_EVENT_ID_PATTERN.test(clientEventId))
+    ) {
+      return NextResponse.json(
+        { error: "Invalid clientEventId", code: "INVALID_CLIENT_EVENT_ID" },
+        { status: 400 }
+      )
+    }
+    const rawHash =
+      metadata.accountHash === undefined || metadata.accountHash === null
+        ? null
+        : String(metadata.accountHash)
+    const accountHash =
+      rawHash && ACCOUNT_HASH_PATTERN.test(rawHash) ? rawHash : null
 
     // Get the tile to check bingo and event access
     const tile = await db.query.tiles.findFirst({
@@ -217,6 +268,41 @@ export async function POST(
       )
     }
 
+    // A repeat of an in-game event the plugin already sent (a retry after a
+    // timeout, a second client) answers with the first submission.
+    const findExisting = async () =>
+      clientEventId
+        ? db.query.submissions.findFirst({
+            where: and(
+              eq(submissions.submittedBy, userId),
+              eq(submissions.clientEventId, clientEventId)
+            ),
+            columns: {
+              id: true,
+              status: true,
+              goalId: true,
+              autoMatchReason: true,
+              duplicateOfSubmissionId: true,
+            },
+          })
+        : undefined
+    const duplicateResponse = async (
+      existing: NonNullable<Awaited<ReturnType<typeof findExisting>>>
+    ) =>
+      NextResponse.json({
+        ...(await formatBingoData(tile.bingo, userTeam, { userId })),
+        submissionId: existing.id,
+        autoApproved: existing.status === "approved",
+        matchedGoalId: existing.goalId,
+        autoMatchReason: existing.autoMatchReason,
+        duplicateImageOf: existing.duplicateOfSubmissionId,
+        tierUnlocked: null,
+        shot: null,
+        duplicate: true,
+      })
+    const existing = await findExisting()
+    if (existing) return duplicateResponse(existing)
+
     // Locked Board, file type and size: the gate shared with the manual
     // submit action (src/lib/submission-guard.ts).
     try {
@@ -254,6 +340,29 @@ export async function POST(
       )
     }
 
+    // Which game account this came from, relative to the submitter. A device
+    // the user linked only links an account it reports under the profile RSN;
+    // any other account waits for a reviewer until the user links it.
+    let account: PluginAccountResult
+    try {
+      account = await recordPluginAccount({
+        userId,
+        accountHash,
+        rsn: metadata.accountName,
+        linkReason:
+          viaLinkedDevice &&
+          rsnMatches(metadata.accountName, participant.user?.runescapeName)
+            ? "rsn_match"
+            : null,
+      })
+    } catch (error) {
+      logger.error({ error }, "Could not record the game account")
+      account = {
+        status: accountHash ? "unlinked" : "missing",
+        userHasLinkedAccounts: true,
+      }
+    }
+
     // Ensure the upload directory exists
     await ensureUploadDir()
 
@@ -268,9 +377,17 @@ export async function POST(
     // Calculate the relative path for storage and serving
     const relativePath = path.join("/uploads", filename).replace(/\\/g, "/")
 
+    // A screenshot already used in this event proves nothing new.
+    const contentHash = imageContentHash(buffer)
+    const duplicateImageOf = await findSubmissionWithImage(
+      tile.bingo.eventId,
+      contentHash
+    )
+
     // Try to match the item to a goal
     let matchedGoalId: string | null = null
     let shouldAutoApprove = false
+    let autoMatchReason: AutoMatchReason | null = null
 
     if (metadata.itemId && tile.goals && tile.goals.length > 0) {
       // Find goals that match the item
@@ -283,8 +400,18 @@ export async function POST(
 
       if (matchingGoal) {
         matchedGoalId = matchingGoal.id
-        // Auto-approve if we have a clear item match
-        shouldAutoApprove = true
+        // The item id comes from the client, so only auto-approve when the
+        // account it was logged in on is the submitter's RSN; otherwise the
+        // goal is pre-assigned and a reviewer decides.
+        const decision = autoApprovalDecision({
+          pluginAccountName: metadata.accountName,
+          profileRsn: participant.user?.runescapeName,
+          account: account.status,
+          userHasLinkedAccounts: account.userHasLinkedAccounts,
+          duplicateImage: duplicateImageOf !== null,
+        })
+        shouldAutoApprove = decision.approve
+        autoMatchReason = decision.reason
       }
     }
 
@@ -297,123 +424,140 @@ export async function POST(
     const teamTileStatus = "incomplete"
 
     // Create or update the submission in the database
-    const result = await db.transaction(async (tx) => {
-      // Get or create teamTileSubmission
-      const [teamTileSubmission] = await tx
-        .insert(teamTileSubmissions)
-        .values({
-          tileId,
-          teamId: userTeam.id,
-          status: teamTileStatus,
-        })
-        .onConflictDoUpdate({
-          target: [teamTileSubmissions.tileId, teamTileSubmissions.teamId],
-          set: {
-            updatedAt: new Date(),
-            // CRITICAL: Do NOT update status on conflict
-            // Preserve existing approval state (don't reset approved tiles to pending)
-            // Only checkAndAutoCompleteTile() should change status
-          },
-        })
-        .returning()
-
-      // Insert the image record
-      const [insertedImage] = await tx
-        .insert(images)
-        .values({
-          path: relativePath,
-        })
-        .returning()
-
-      // Insert the submission record with auto-submission metadata
-      const [insertedSubmission] = await tx
-        .insert(submissions)
-        .values({
-          teamTileSubmissionId: teamTileSubmission!.id,
-          submittedBy: userId,
-          imageId: insertedImage!.id,
-          goalId: matchedGoalId,
-          status: submissionStatus,
-          isAutoSubmission: true,
-          sourceNpcId: metadata.npcId ?? null,
-          sourceName: metadata.sourceName ?? null,
-          sourceItemId: metadata.itemId ?? null,
-          pluginAccountName: metadata.accountName ?? null,
-          sourceType: metadata.sourceType ?? null,
-          locationWorldX: metadata.worldX ?? null,
-          locationWorldY: metadata.worldY ?? null,
-          locationPlane: metadata.plane ?? null,
-          locationWorldNumber: metadata.worldNumber ?? null,
-          locationRegionId: metadata.regionId ?? null,
-          reviewedAt: shouldAutoApprove ? new Date() : null,
-          submissionValue:
-            metadata.quantity && metadata.quantity > 0
-              ? metadata.quantity
-              : 1.0,
-        })
-        .returning({
-          id: submissions.id,
-          createdAt: submissions.createdAt,
-        })
-
-      // If submission has a goal and is auto-approved, update goal progress
-      if (matchedGoalId && shouldAutoApprove) {
-        // Recalculate progress from ALL approved submissions for this goal and team
-        const approvedSubmissions = await tx
-          .select({
-            submissionValue: submissions.submissionValue,
-          })
-          .from(submissions)
-          .innerJoin(
-            teamTileSubmissions,
-            eq(submissions.teamTileSubmissionId, teamTileSubmissions.id)
-          )
-          .where(
-            and(
-              eq(submissions.goalId, matchedGoalId),
-              eq(submissions.status, "approved"),
-              eq(teamTileSubmissions.teamId, userTeam.id)
-            )
-          )
-
-        const totalValue = approvedSubmissions.reduce(
-          (sum, s) => sum + (s.submissionValue || 0),
-          0
-        )
-
-        // Get current goal progress for this team
-        const currentProgress = await tx.query.teamGoalProgress.findFirst({
-          where: and(
-            eq(teamGoalProgress.goalId, matchedGoalId),
-            eq(teamGoalProgress.teamId, userTeam.id)
-          ),
-        })
-
-        if (currentProgress) {
-          // Update existing progress
-          await tx
-            .update(teamGoalProgress)
-            .set({
-              currentValue: totalValue,
-              updatedAt: new Date(),
-            })
-            .where(eq(teamGoalProgress.id, currentProgress.id))
-        } else if (totalValue > 0) {
-          // Create new progress entry only if there's actual progress
-          await tx.insert(teamGoalProgress).values({
-            goalId: matchedGoalId,
+    let result
+    try {
+      result = await db.transaction(async (tx) => {
+        // Get or create teamTileSubmission
+        const [teamTileSubmission] = await tx
+          .insert(teamTileSubmissions)
+          .values({
+            tileId,
             teamId: userTeam.id,
-            currentValue: totalValue,
+            status: teamTileStatus,
           })
-        }
-      }
+          .onConflictDoUpdate({
+            target: [teamTileSubmissions.tileId, teamTileSubmissions.teamId],
+            set: {
+              updatedAt: new Date(),
+              // CRITICAL: Do NOT update status on conflict
+              // Preserve existing approval state (don't reset approved tiles to pending)
+              // Only checkAndAutoCompleteTile() should change status
+            },
+          })
+          .returning()
 
-      return {
-        submission: insertedSubmission,
-        teamTileSubmission: teamTileSubmission,
-        autoApproved: shouldAutoApprove,
+        // Insert the image record
+        const [insertedImage] = await tx
+          .insert(images)
+          .values({
+            path: relativePath,
+            contentHash,
+          })
+          .returning()
+
+        // Insert the submission record with auto-submission metadata
+        const [insertedSubmission] = await tx
+          .insert(submissions)
+          .values({
+            teamTileSubmissionId: teamTileSubmission!.id,
+            submittedBy: userId,
+            imageId: insertedImage!.id,
+            goalId: matchedGoalId,
+            status: submissionStatus,
+            isAutoSubmission: true,
+            sourceNpcId: metadata.npcId ?? null,
+            sourceName: metadata.sourceName ?? null,
+            sourceItemId: metadata.itemId ?? null,
+            pluginAccountName: metadata.accountName ?? null,
+            pluginAccountHash: accountHash,
+            clientEventId,
+            autoMatchReason,
+            accountLinkStatus: account.status,
+            duplicateOfSubmissionId: duplicateImageOf,
+            sourceType: metadata.sourceType ?? null,
+            locationWorldX: metadata.worldX ?? null,
+            locationWorldY: metadata.worldY ?? null,
+            locationPlane: metadata.plane ?? null,
+            locationWorldNumber: metadata.worldNumber ?? null,
+            locationRegionId: metadata.regionId ?? null,
+            reviewedAt: shouldAutoApprove ? new Date() : null,
+            autoApprovedAt: shouldAutoApprove ? new Date() : null,
+            submissionValue:
+              metadata.quantity && metadata.quantity > 0
+                ? metadata.quantity
+                : 1.0,
+          })
+          .returning({
+            id: submissions.id,
+            createdAt: submissions.createdAt,
+          })
+
+        // If submission has a goal and is auto-approved, update goal progress
+        if (matchedGoalId && shouldAutoApprove) {
+          // Recalculate progress from ALL approved submissions for this goal and team
+          const approvedSubmissions = await tx
+            .select({
+              submissionValue: submissions.submissionValue,
+            })
+            .from(submissions)
+            .innerJoin(
+              teamTileSubmissions,
+              eq(submissions.teamTileSubmissionId, teamTileSubmissions.id)
+            )
+            .where(
+              and(
+                eq(submissions.goalId, matchedGoalId),
+                eq(submissions.status, "approved"),
+                eq(teamTileSubmissions.teamId, userTeam.id)
+              )
+            )
+
+          const totalValue = approvedSubmissions.reduce(
+            (sum, s) => sum + (s.submissionValue || 0),
+            0
+          )
+
+          // Get current goal progress for this team
+          const currentProgress = await tx.query.teamGoalProgress.findFirst({
+            where: and(
+              eq(teamGoalProgress.goalId, matchedGoalId),
+              eq(teamGoalProgress.teamId, userTeam.id)
+            ),
+          })
+
+          if (currentProgress) {
+            // Update existing progress
+            await tx
+              .update(teamGoalProgress)
+              .set({
+                currentValue: totalValue,
+                updatedAt: new Date(),
+              })
+              .where(eq(teamGoalProgress.id, currentProgress.id))
+          } else if (totalValue > 0) {
+            // Create new progress entry only if there's actual progress
+            await tx.insert(teamGoalProgress).values({
+              goalId: matchedGoalId,
+              teamId: userTeam.id,
+              currentValue: totalValue,
+            })
+          }
+        }
+
+        return {
+          submission: insertedSubmission,
+          teamTileSubmission: teamTileSubmission,
+          autoApproved: shouldAutoApprove,
+        }
+      })
+    } catch (error) {
+      // Lost a race with a concurrent request for the same clientEventId.
+      if (clientEventId && isUniqueViolation(error)) {
+        const winner = await findExisting()
+        if (winner) return duplicateResponse(winner)
       }
-    })
+      throw error
+    }
 
     // ALWAYS check tile completion after updating goal progress
     // This evaluates the complete goal tree and updates tile status to "approved"
@@ -540,8 +684,12 @@ export async function POST(
 
     return NextResponse.json({
       ...formattedBingo,
+      submissionId: result.submission!.id,
       autoApproved: result.autoApproved,
       matchedGoalId: matchedGoalId,
+      autoMatchReason,
+      duplicateImageOf,
+      duplicate: false,
       tierUnlocked,
       shot,
     })

@@ -2,6 +2,7 @@ import { z } from "zod"
 
 import { CLAN_ROLES, EVENT_ROLES } from "@/lib/authz/roles"
 import { normalizeWikiImagePath } from "@/lib/osrs-image"
+import { ACCOUNT_HASH_PATTERN } from "@/lib/auto-submission"
 
 /**
  * Input schemas for the super-admin mutations. Everything is `.strict()`:
@@ -66,6 +67,13 @@ export const updateUserSchema = z
   .strict()
 
 export const deleteUserSchema = z.object({ userId: uuid }).strict()
+
+export const unlinkGameAccountSchema = z
+  .object({
+    userId: uuid,
+    accountHash: z.string().regex(ACCOUNT_HASH_PATTERN, "Invalid account hash"),
+  })
+  .strict()
 
 export const updateClanSchema = z
   .object({

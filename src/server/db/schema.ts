@@ -835,6 +835,26 @@ export const submissions = createTable(
     sourceName: varchar("source_name", { length: 255 }), // Name of source (NPC name, activity, etc.)
     sourceItemId: integer("source_item_id"), // Item ID that triggered the submission
     pluginAccountName: varchar("plugin_account_name", { length: 255 }), // Account name from plugin at time of submission
+    // RuneLite `client.getAccountHash()` at the time of submission (a signed 64-bit number as text).
+    pluginAccountHash: varchar("plugin_account_hash", { length: 32 }),
+    // Plugin-chosen id of the in-game event; a repeat of (submitted_by, client_event_id) returns the first submission.
+    clientEventId: varchar("client_event_id", { length: 64 }),
+    // Why a goal-matched auto-submission was left for review instead of auto-approved
+    // (`AUTO_MATCH_REASONS` in `@/lib/auto-submission`); null when auto-approved or unmatched.
+    autoMatchReason: varchar("auto_match_reason", { length: 32 }),
+    // How the game account (`plugin_account_hash`) relates to the submitter
+    // (`ACCOUNT_LINK_STATUSES` in `@/lib/auto-submission`); null for manual
+    // submissions and auto-submissions from before game accounts were tracked.
+    accountLinkStatus: varchar("account_link_status", { length: 16 }),
+    // The earlier submission of the same event whose screenshot has the same
+    // bytes (`images.content_hash`); a reused screenshot is never auto-approved.
+    // When the auto-submission route approved it without a reviewer; stays set
+    // when a reviewer later takes the approval back (a reversal).
+    autoApprovedAt: timestamp("auto_approved_at", { withTimezone: true }),
+    duplicateOfSubmissionId: uuid("duplicate_of_submission_id").references(
+      (): AnyPgColumn => submissions.id,
+      { onDelete: "set null" }
+    ),
     sourceType: varchar("source_type", { length: 100 }), // Type of source: "NPC loot", "Pickpocket", "Event reward", etc.
     locationWorldX: integer("location_world_x"),
     locationWorldY: integer("location_world_y"),
@@ -852,6 +872,10 @@ export const submissions = createTable(
     teamTileCreatedAtIdx: index("submission_team_tile_created_at_idx").on(
       table.teamTileSubmissionId,
       table.createdAt
+    ),
+    clientEventUnique: uniqueIndex("submission_client_event_unique").on(
+      table.submittedBy,
+      table.clientEventId
     ),
   })
 )
@@ -1065,12 +1089,21 @@ export const eventInvitesRelations = relations(eventInvites, ({ one }) => ({
   }),
 }))
 
-export const images = createTable("images", {
-  id: uuid("id").defaultRandom().primaryKey(),
-  path: varchar("path", { length: 4096 }).notNull(),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-  updatedAt: timestamp("updated_at").defaultNow().notNull(),
-})
+export const images = createTable(
+  "images",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    path: varchar("path", { length: 4096 }).notNull(),
+    // SHA-256 (hex) of the file's bytes, for duplicate detection; null for
+    // images stored before it was recorded.
+    contentHash: varchar("content_hash", { length: 64 }),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => ({
+    contentHashIdx: index("images_content_hash_idx").on(table.contentHash),
+  })
+)
 
 export const imagesRelations = relations(images, ({ many }) => ({
   submissions: many(submissions),
@@ -1403,6 +1436,8 @@ export const apiKeys = createTable(
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     lastUsed: timestamp("last_used"),
+    // The `X-BingoScape-Plugin` version last seen with this key.
+    lastPluginVersion: varchar("last_plugin_version", { length: 32 }),
   },
   (table) => ({
     keyHashUnique: uniqueIndex("api_keys_key_hash_unique").on(table.keyHash),
@@ -1415,6 +1450,210 @@ export const apiKeysRelations = relations(apiKeys, ({ one }) => ({
     references: [users.id],
   }),
 }))
+
+/**
+ * A RuneLite client linked to a user through the device flow
+ * (`/api/runelite/v1/device/*`). It holds the access and refresh tokens
+ * (`device_tokens`); revoking it ends every token. `rsn` and `account_hash`
+ * are what the plugin reported when the link was approved.
+ */
+export const pluginDevices = createTable(
+  "plugin_devices",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    name: varchar("name", { length: 100 }).notNull(),
+    rsn: varchar("rsn", { length: 12 }),
+    accountHash: varchar("account_hash", { length: 32 }),
+    scopes: text("scopes")
+      .array()
+      .notNull()
+      .default(sql`ARRAY['read','submit']::text[]`),
+    lastPluginVersion: varchar("last_plugin_version", { length: 32 }),
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    // `user` (revoked on the website), `plugin` ("Unlink" in the plugin) or
+    // `refresh_reuse` (a rotated refresh token was used again, so the token
+    // may have leaked).
+    revokedReason: varchar("revoked_reason", { length: 32 }),
+  },
+  (table) => ({
+    userIdx: index("plugin_devices_user_idx").on(table.userId),
+  })
+)
+
+/**
+ * Tokens of a linked device, stored as SHA-256 hashes. `access` (`bsa_`) is
+ * short-lived; `refresh` (`bsr_`) is rotated on every use: `used_at` marks a
+ * spent refresh token, and presenting it again revokes the device.
+ */
+export const deviceTokens = createTable(
+  "device_tokens",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    deviceId: uuid("device_id")
+      .notNull()
+      .references(() => pluginDevices.id, { onDelete: "cascade" }),
+    kind: varchar("kind", { length: 16 }).$type<"access" | "refresh">().notNull(),
+    tokenHash: varchar("token_hash", { length: 64 }).notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    usedAt: timestamp("used_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => ({
+    tokenHashUnique: uniqueIndex("device_tokens_token_hash_unique").on(
+      table.tokenHash
+    ),
+    deviceIdx: index("device_tokens_device_idx").on(table.deviceId),
+  })
+)
+
+/**
+ * One device-flow sign-in attempt (OAuth 2.0 Device Authorization Grant
+ * style): the plugin holds the device code (stored hashed), the user types the
+ * user code on the website and approves or denies. `status` is `pending`,
+ * `approved`, `denied` or `consumed` (tokens issued); expired rows are
+ * pending rows past `expires_at`.
+ */
+export const deviceAuthorizations = createTable(
+  "device_authorizations",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    deviceCodeHash: varchar("device_code_hash", { length: 64 }).notNull(),
+    userCode: varchar("user_code", { length: 16 }).notNull(),
+    status: varchar("status", { length: 16 })
+      .$type<"pending" | "approved" | "denied" | "consumed">()
+      .notNull()
+      .default("pending"),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    intervalSeconds: integer("interval_seconds").notNull().default(5),
+    lastPolledAt: timestamp("last_polled_at", { withTimezone: true }),
+    deviceName: varchar("device_name", { length: 100 }),
+    requestedRsn: varchar("requested_rsn", { length: 12 }),
+    requestedAccountHash: varchar("requested_account_hash", { length: 32 }),
+    pluginVersion: varchar("plugin_version", { length: 32 }),
+    userId: uuid("user_id").references(() => users.id, {
+      onDelete: "cascade",
+    }),
+    deviceId: uuid("device_id").references(() => pluginDevices.id, {
+      onDelete: "set null",
+    }),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => ({
+    deviceCodeUnique: uniqueIndex("device_authorizations_device_code_unique").on(
+      table.deviceCodeHash
+    ),
+    userCodeUnique: uniqueIndex("device_authorizations_user_code_unique").on(
+      table.userCode
+    ),
+  })
+)
+
+/**
+ * The RuneLite game accounts of a user, by `client.getAccountHash()` (stable
+ * across name changes). A row means the user played the account with the
+ * plugin (seen); `linked_at` is set once it is trusted for automatic
+ * approval: the user approved a device link that reported it, a linked device
+ * reported it under the profile RSN, or the user linked it on the RuneLite
+ * page (`LinkReason` in `src/server/plugin-accounts.ts`). Accounts only seen
+ * through a legacy API key stay unlinked. One account hash is linked to at
+ * most one user. Unlinking (by the user or a super admin) clears `linked_at`
+ * and records `unlinked_at`/`unlinked_by`; the row stays. `last_rsn` follows
+ * name changes.
+ */
+export const pluginAccounts = createTable(
+  "plugin_accounts",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    accountHash: varchar("account_hash", { length: 32 }).notNull(),
+    lastRsn: varchar("last_rsn", { length: 12 }),
+    linkedAt: timestamp("linked_at", { withTimezone: true }),
+    /** When and by whom the link was last removed; cleared by linking again. */
+    unlinkedAt: timestamp("unlinked_at", { withTimezone: true }),
+    unlinkedBy: uuid("unlinked_by").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    firstSeenAt: timestamp("first_seen_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    lastSeenAt: timestamp("last_seen_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => ({
+    userHashUnique: uniqueIndex("plugin_accounts_user_hash_unique").on(
+      table.userId,
+      table.accountHash
+    ),
+    linkedHashUnique: uniqueIndex("plugin_accounts_linked_hash_unique")
+      .on(table.accountHash)
+      .where(sql`${table.linkedAt} is not null`),
+  })
+)
+
+/**
+ * Rate limit counters shared by every app instance (`PostgresRateLimitStore`
+ * in `@/server/rate-limit-postgres`). One row per policy and key: a fixed
+ * window that starts at `window_start` (epoch milliseconds, aligned to the
+ * window length) with `count` allowed requests in it. Rows of past windows are
+ * overwritten by the next hit and swept now and then.
+ */
+export const rateLimitCounters = createTable("rate_limit_counters", {
+  key: varchar("key", { length: 255 }).primaryKey(),
+  windowStart: bigint("window_start", { mode: "number" }).notNull(),
+  count: integer("count").notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+})
+
+/**
+ * RuneLite API usage per hour (`recordRuneliteUsage` in
+ * `@/server/runelite-usage`): one row per hour, user, credential kind
+ * (`api_key`/`device`) and plugin version ('' when none was sent), with the
+ * number of authenticated requests. Feeds the requests-per-user-per-hour and
+ * plugin-version metrics.
+ */
+export const runeliteUsageHourly = createTable(
+  "runelite_usage_hourly",
+  {
+    hour: timestamp("hour", { withTimezone: true }).notNull(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    credentialKind: varchar("credential_kind", { length: 16 })
+      .$type<"api_key" | "device">()
+      .notNull(),
+    pluginVersion: varchar("plugin_version", { length: 32 })
+      .notNull()
+      .default(""),
+    requests: integer("requests").notNull().default(0),
+  },
+  (table) => ({
+    pk: primaryKey({
+      name: "runelite_usage_hourly_pk",
+      columns: [
+        table.hour,
+        table.userId,
+        table.credentialKind,
+        table.pluginVersion,
+      ],
+    }),
+    userIdx: index("runelite_usage_hourly_user_idx").on(table.userId),
+  })
+)
 
 export const discordWebhooks = createTable("discord_webhooks", {
   id: uuid("id").defaultRandom().primaryKey(),

@@ -27,6 +27,7 @@ type CreateApiKeyState = {
     description: string | null
     createdAt: Date
     keyPrefix: string
+    scopes: string[]
     /** The plaintext key, returned this once and never stored. */
     key: string
   }
@@ -46,7 +47,9 @@ export async function createApiKey(
     const { name, description, expiresInDays, readOnly } = createSchema.parse({
       name: formData.get("name"),
       description: formData.get("description") ?? undefined,
-      expiresInDays: expiresRaw ? expiresRaw : undefined,
+      // "never" is the select's value for no expiry.
+      expiresInDays:
+        expiresRaw && expiresRaw !== "never" ? expiresRaw : undefined,
       readOnly: formData.get("readOnly") === "on",
     })
 
@@ -69,6 +72,7 @@ export async function createApiKey(
         description: created.description,
         createdAt: created.createdAt,
         keyPrefix: created.keyPrefix,
+        scopes: created.scopes,
         key: created.key,
       },
     }

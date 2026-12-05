@@ -11,6 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **`NOINDEX` for staging (#270).** With `NOINDEX=1` every response through the proxy sends `X-Robots-Tag: noindex, nofollow` and `/robots.txt` disallows all crawlers; without it `/robots.txt` allows everything. Read per request (proxy and a dynamic `src/app/robots.ts`), not at build time, because staging and production run the same image.
 
+### Changed
+
+- **Game accounts are trusted only for a reason (#290).** A linked RuneLite plugin no longer links every game account it reports. An account becomes linked when the plugin reported it with the link code the Player approved, when a linked plugin reports it under the Player's profile RSN, or when the Player links it on the RuneLite page; any other account is only recorded as seen, and its matched drops wait for a reviewer (`account_not_linked`). The RuneLite page lists every game account the Player played with link/unlink buttons, and shows an account linked to another Player as claimed. Unlinking keeps the row and past submissions; an unlinked account is not linked again by an RSN match. A super admin can look up an account hash on `/super-admin/runelite` and unlink it from a Player (audited as `user.unlink_game_account`). After Approve or Deny the RuneLite page keeps showing the code's outcome ("Approved. Waiting for RuneLite…", "RuneLite is connected", "RuneLite was not linked") instead of "not found or expired", also on reload. Migration 0058 (additive): `plugin_accounts.unlinked_at` and `unlinked_by`. The plugin API is unchanged
+- **`POST /api/runelite/auth` answers 400 for a missing JSON body** (was 500)
+
 ### Removed
 
 - **Old deploy stack (#270).** After the move to Coolify: the SSH deploy and migrate workflows (`deploy.yml`, `migrate.yml`), `docker-compose.yml`, and the host scripts for deploys, backups, restores, backup verification and the unlock and RBAC reconcile crons. `docs/PRODUCTION-SETUP.md` is folded into `docs/COOLIFY.md` (proxy, live draft check, backups, restore and a restore-test runbook); `docs/DEBIAN-USER-SETUP.md` is gone. `docs/GITHUB-ACTIONS.md`, `docs/GITHUB-SECRETS.md`, `README.md` and `AGENTS.md` describe the Coolify workflows.

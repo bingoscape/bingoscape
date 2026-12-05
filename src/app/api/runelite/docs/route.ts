@@ -3,10 +3,18 @@ import { NextResponse } from "next/server"
 // API documentation for the RuneLite plugin
 export async function GET() {
   const apiDocs = {
-    version: "3.0.0",
+    version: "3.4.0",
     baseUrl: "/api/runelite",
     description: "API for the BingoScape RuneLite plugin",
     changelog: {
+      "3.4.0":
+        "Additive. POST /v1/device/revoke lets the plugin end its own link. /v1/meta adds minPluginVersionEnforced and features.deviceRevoke; minPluginVersion is configurable. When enforced, routes answer 426 { error, code: 'plugin_update_required', minPluginVersion } to plugins older than the minimum (requests without X-BingoScape-Plugin are served). bsn_ API keys are deprecated (still accepted): /auth returns credential { kind, deprecated } and /v1/me credential.deprecated.",
+      "3.3.0":
+        "Additive. GET /v1/feed returns teammates' drops and team completions behind one cursor; GET /v1/stream pushes them (and board changes) as Server-Sent Events. /v1/meta advertises features.feed and features.stream. Game accounts: the account hash reported when a device is linked, and accounts played on a linked device, are linked to the user; auto-approval prefers a linked account hash over the RSN (new autoMatchReason account_of_other_user | account_not_linked | duplicate_image). A screenshot already submitted in the event is flagged (duplicateImageOf) and never auto-approved. RuneLite rate limits are shared across server instances; 429 bodies are { error, code: 'RATE_LIMITED' } with Retry-After.",
+      "3.2.0":
+        "Additive. Device linking under /v1/device/* (code, token, refresh) issues bsa_ access tokens (1 hour) and rotating bsr_ refresh tokens (90 days); a bsa_ token works wherever a bsn_ key does, and an expired one answers 401 code token_expired. New /v1/meta and /v1/me. Every existing route is also served under /api/runelite/v1. bsn_ keys keep working.",
+      "3.1.0":
+        "Additive. Refused keys answer 401 (403 for a missing scope) with code key_missing | key_unknown | key_revoked | key_expired | key_missing_scope; /auth returns reason. The X-BingoScape-Plugin header is recorded. Auto-submissions accept accountHash and clientEventId (idempotent), and auto-approve only when accountName is the profile RSN; responses carry submissionId, autoMatchReason and duplicate.",
       "3.0.0":
         "Breaking. Removed POST /items/check: no client used it, and it raised goal progress from an item list the caller typed, without a screenshot or review.",
       "2.1.0":
@@ -21,8 +29,149 @@ export async function GET() {
       description:
         "All endpoints require an API key to be passed in the Authorization header as a Bearer token",
       example: "Authorization: Bearer bsn_your_api_key_here",
+      pluginHeader:
+        "X-BingoScape-Plugin: <plugin version> (optional, recorded on the key)",
+      deviceTokens:
+        "Linked plugins send a bsa_ access token instead of a bsn_ key. On 401 code token_expired, POST /v1/device/refresh and retry once.",
+      deprecation:
+        "bsn_ API keys are deprecated but still accepted; link the plugin with /v1/device/* instead.",
+      errors: {
+        "401": "{ error, code: 'key_missing' | 'key_unknown' | 'key_revoked' | 'key_expired' | 'token_expired' }",
+        "426": "{ error, code: 'plugin_update_required', minPluginVersion } - only while the server enforces the minimum plugin version",
+        "403": "{ error, code: 'key_missing_scope' } - e.g. a read-only key on a submission route",
+      },
     },
+    versioning:
+      "All routes are also served under /api/runelite/v1 (e.g. /api/runelite/v1/events). New clients should use the /v1 paths.",
     endpoints: [
+      {
+        path: "/v1/meta",
+        method: "GET",
+        description: "Unauthenticated. What the server supports.",
+        response: {
+          apiVersion: "number (1)",
+          minPluginVersion:
+            "string - oldest supported plugin version; older plugins should ask the user to update",
+          minPluginVersionEnforced:
+            "boolean - older plugins are refused with 426 plugin_update_required",
+          features: {
+            deviceLink: "boolean",
+            deviceRevoke: "boolean - POST /v1/device/revoke is available",
+            feed: "boolean - GET /v1/feed is available",
+            stream: "boolean - GET /v1/stream is available",
+          },
+        },
+      },
+      {
+        path: "/v1/feed",
+        method: "GET",
+        description:
+          "One poll for both team feeds: teammates' drops (as /team-drops) and the team's tile completions (as /team-tile-completions). No since: a cursor and nothing else. Rows show about 2 s after they happen. Rate limited to 30 requests/minute per user.",
+        request: {
+          query: {
+            since: "string (optional) - cursor of the previous answer",
+            eventId: "string (optional) - one event only",
+            limit: "number (optional, 1-100, default 50) - per list",
+          },
+        },
+        response: {
+          cursor: "string - send it as since next time",
+          drops: "TeamDrop[]",
+          completions: "TeamTileCompletion[]",
+          hasMore: "boolean - poll again at once",
+          resync: "boolean - the cursor was older than a day; start over",
+          pollIntervalMs: "number",
+        },
+      },
+      {
+        path: "/v1/stream",
+        method: "GET",
+        description:
+          "The team feed as Server-Sent Events. Events: ready (first; id = cursor; data { resync }), feed (data { drops, completions }; id = cursor after them), board (data { bingoId }: refetch that board), bye (data { reason: 'cap' | 'shutdown' | 'error' }: reconnect). Resume with the Last-Event-ID header (or ?since=) set to the last id. A stream ends after about 5 minutes; a user may hold 3 (429 code STREAM_LIMIT). Rate limited to 20 opens/minute per user. Clients that cannot stream poll /v1/feed.",
+      },
+      {
+        path: "/v1/device/code",
+        method: "POST",
+        description:
+          "Unauthenticated, rate limited per IP. Starts linking a plugin: show userCode and open verificationUriComplete, then poll /v1/device/token every interval seconds.",
+        request: {
+          body: {
+            deviceName: "string (optional, max 100)",
+            rsn: "string (optional) - logged-in account name",
+            accountHash: "string (optional) - client.getAccountHash()",
+          },
+        },
+        response: {
+          deviceCode: "string - secret, keep it in the plugin",
+          userCode: "string - like K7Q-4MX",
+          verificationUri: "string",
+          verificationUriComplete: "string - verificationUri?code=userCode",
+          expiresIn: "number (seconds, 600)",
+          interval: "number (seconds, 5)",
+        },
+      },
+      {
+        path: "/v1/device/token",
+        method: "POST",
+        description:
+          "Poll with the device code. 400 { error } until approved: authorization_pending, slow_down (with a longer interval to use from now on), expired_token, access_denied, invalid_grant. Then 200 with the tokens, once.",
+        request: { body: { deviceCode: "string" } },
+        response: {
+          tokenType: "Bearer",
+          accessToken: "string (bsa_...)",
+          refreshToken: "string (bsr_...)",
+          expiresIn: "number (seconds)",
+          refreshExpiresIn: "number (seconds)",
+          user: { id: "string", name: "string", runescapeName: "string" },
+          device: { id: "string", name: "string" },
+        },
+      },
+      {
+        path: "/v1/device/refresh",
+        method: "POST",
+        description:
+          "Swap the refresh token for a new pair (same response as /v1/device/token). Each refresh token works once; using a spent one revokes the device. 400 invalid_grant means: link again.",
+        request: { body: { refreshToken: "string" } },
+      },
+      {
+        path: "/v1/device/revoke",
+        method: "POST",
+        description:
+          "Unlink from the plugin: ends the link of the device holding the refresh token (body) or the access token (Authorization header, may be expired). Always 200 for a well-formed request; revoked is false for an unknown token. 400 without any token.",
+        request: { body: { refreshToken: "string (optional)" } },
+        response: { revoked: "boolean" },
+      },
+      {
+        path: "/v1/me",
+        method: "GET",
+        description:
+          "Who the credential belongs to, with the user's events and team. Supports ETag/If-None-Match (304).",
+        response: {
+          user: {
+            id: "string",
+            name: "string",
+            runescapeName: "string",
+            image: "string",
+          },
+          credential: {
+            kind: "'device' | 'api_key'",
+            id: "string",
+            name: "string",
+            deprecated: "boolean - true for a legacy api_key",
+          },
+          events: [
+            {
+              id: "string",
+              title: "string",
+              startDate: "date",
+              endDate: "date",
+              locked: "boolean",
+              role: "string",
+              team: { id: "string", name: "string" },
+            },
+          ],
+        },
+      },
       {
         path: "/auth",
         method: "POST",
@@ -34,11 +183,17 @@ export async function GET() {
         },
         response: {
           valid: "boolean",
+          reason:
+            "'unknown' | 'revoked' | 'expired' (only when valid is false, with the matching code)",
           user: {
             id: "string",
             name: "string",
             runescapeName: "string",
             image: "string",
+          },
+          credential: {
+            kind: "'api_key' | 'device'",
+            deprecated: "boolean - true for a legacy api_key",
           },
         },
       },
@@ -82,7 +237,7 @@ export async function GET() {
           "Cache-Control": "private, no-cache - Sent on 200 and 304",
         },
         errors: {
-          "401": { error: "Invalid API key" },
+          "401": { error: "string", code: "key_* (see authentication.errors)" },
           "404": {
             error: "Bingo not found",
             note: "Unknown id, not a participant of the event, or a hidden bingo seen by a non-manager. These cases are deliberately indistinguishable.",
@@ -156,7 +311,7 @@ export async function GET() {
         response:
           "boardPayload (see dataStructures.boardPayload) plus tierUnlocked and shot. Both are always null on this route: a plain submission never completes a tile.",
         errors: {
-          "401": { error: "Invalid API key" },
+          "401": { error: "string", code: "key_* (see authentication.errors)" },
           "403": {
             codes: ["TIER_LOCKED", "EVENT_NOT_STARTED"],
             note: "See dataStructures.errorCodes",
@@ -173,13 +328,20 @@ export async function GET() {
           formData: {
             image: "file",
             metadata:
-              "string (optional) - JSON: npcId, sourceName, itemId, quantity, accountName, sourceType, worldX, worldY, plane, worldNumber, regionId",
+              "string (optional) - JSON: npcId, sourceName, itemId, quantity, accountName, accountHash (string, RuneLite account hash), clientEventId (string, 1-64 of [A-Za-z0-9_.:-]; a repeat returns the first submission with duplicate: true), sourceType, worldX, worldY, plane, worldNumber, regionId",
           },
         },
         response: {
           "...": "boardPayload (see dataStructures.boardPayload)",
-          autoApproved: "boolean",
+          submissionId: "string",
+          autoApproved:
+            "boolean - Only when the item matched a goal and the screenshot is new in the event, and: accountHash is a game account linked to the user, or (for users who never linked one) accountName is the profile RSN (case and space/_/- insensitive)",
           matchedGoalId: "string | null",
+          autoMatchReason:
+            "'rsn_mismatch' | 'no_profile_rsn' | 'no_plugin_rsn' | 'account_of_other_user' | 'account_not_linked' | 'duplicate_image' | null - Why a matched item was left pending for review",
+          duplicateImageOf:
+            "string | null - The earlier submission of the event with the same screenshot",
+          duplicate: "boolean - True when clientEventId was already submitted",
           tierUnlocked:
             "number | null - Highest tier newly unlocked by this request",
           shot: "{ tileId: string, result: 'hit' | 'miss' | 'sunk' } | null - Battleship only: what the completion did to the team's marks. Null when no tile was newly marked",
@@ -226,7 +388,7 @@ export async function GET() {
         },
         errors: {
           "400": { error: "Invalid cursor" },
-          "401": { error: "Invalid API key" },
+          "401": { error: "string", code: "key_* (see authentication.errors)" },
           "429": { error: "Too many requests (see Retry-After header)" },
         },
       },
@@ -269,7 +431,7 @@ export async function GET() {
         },
         errors: {
           "400": { error: "Invalid cursor" },
-          "401": { error: "Invalid API key" },
+          "401": { error: "string", code: "key_* (see authentication.errors)" },
           "429": { error: "Too many requests (see Retry-After header)" },
         },
       },

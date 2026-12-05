@@ -10,6 +10,12 @@ export interface RateLimitPolicy {
   /** Requests allowed per window. */
   limit: number
   windowMs: number
+  /**
+   * Counted in the shared store (PostgreSQL) instead of process memory, so
+   * the limit holds across app instances and restarts. Used for the RuneLite
+   * API, whose clients poll on their own.
+   */
+  shared?: boolean
 }
 
 const MINUTE = 60_000
@@ -33,7 +39,7 @@ export const RATE_LIMITS = {
   /** Creating Events, per user. */
   eventCreate: { limit: 10, windowMs: HOUR },
   /** Image uploads (manual and RuneLite submissions), per user. */
-  upload: { limit: 30, windowMs: MINUTE },
+  upload: { limit: 30, windowMs: MINUTE, shared: true },
   /** Wise Old Man proxy actions, per user (they spend the server's WOM quota). */
   wiseOldMan: { limit: 20, windowMs: MINUTE },
   /**
@@ -43,7 +49,33 @@ export const RATE_LIMITS = {
    */
   wikiImageSearch: { limit: 20, windowMs: MINUTE },
   /** `POST /api/runelite/auth` (unauthenticated key check), per client IP. */
-  runeliteAuth: { limit: 30, windowMs: MINUTE },
+  runeliteAuth: { limit: 30, windowMs: MINUTE, shared: true },
+  /** `POST /api/runelite/v1/device/code` (starting a device link), per client IP. */
+  runeliteDeviceCode: { limit: 10, windowMs: MINUTE, shared: true },
+  /**
+   * `POST /api/runelite/v1/device/token` and `/refresh`, per client IP. A
+   * plugin polls every 5 seconds while it waits (12 a minute); a whole
+   * household behind one address stays below this.
+   */
+  runeliteDeviceToken: { limit: 60, windowMs: MINUTE, shared: true },
+  /**
+   * The team feeds the plugin polls (`/team-drops`, `/team-tile-completions`,
+   * `/v1/feed`), per user and feed. A plugin polls every 5–10 s.
+   */
+  runeliteTeamFeed: { limit: 30, windowMs: MINUTE, shared: true },
+  runeliteTeamCompletions: { limit: 30, windowMs: MINUTE, shared: true },
+  /** The board payload (`/bingos/[id]`), per user; the plugin polls it. */
+  runeliteBoard: { limit: 60, windowMs: MINUTE, shared: true },
+  /**
+   * Opening the live feed (`/v1/stream`), per user. A stream lives about 5
+   * minutes; this only stops a reconnect loop.
+   */
+  runeliteStream: { limit: 20, windowMs: MINUTE, shared: true },
+  /**
+   * Looking up or deciding a link code on `/profile/runelite`, per user.
+   * Stops a signed-in user from guessing codes of other people's plugins.
+   */
+  runeliteLinkCode: { limit: 20, windowMs: 15 * MINUTE, shared: true },
   /**
    * Draft picks (`makePick`, `forcePick`), per user. A captain picks once per
    * turn; this only stops a script from hammering the row lock.

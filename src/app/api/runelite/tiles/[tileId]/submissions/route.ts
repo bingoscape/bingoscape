@@ -11,7 +11,7 @@ import {
   discordWebhooks,
 } from "@/server/db/schema"
 import { eq, and, sql } from "drizzle-orm"
-import { validateApiKey } from "@/lib/api-auth"
+import { requireApiKey } from "@/lib/api-auth"
 import {
   assertCanSubmit,
   SubmissionRejectedError,
@@ -30,6 +30,10 @@ import { formatBingoData } from "@/lib/bingo-formatter"
 import { isBlindBoard } from "@/server/blind-board"
 import { hasEventStarted } from "@/lib/event-status"
 import { getTierLockForSubmit, tierLockedBody } from "@/server/tier-progression"
+import {
+  findSubmissionWithImage,
+  imageContentHash,
+} from "@/server/submission-images"
 
 const UPLOAD_DIR = path.join(process.cwd(), "public", "uploads")
 
@@ -49,10 +53,9 @@ export async function POST(
 ) {
   const params = await props.params
   // Validate API key from Authorization header
-  const userId = await validateApiKey(req, "submit")
-  if (!userId) {
-    return NextResponse.json({ error: "Invalid API key" }, { status: 401 })
-  }
+  const auth = await requireApiKey(req, "submit")
+  if ("response" in auth) return auth.response
+  const userId = auth.userId
   const limited = await limitRequest("upload", req, userId)
   if (limited) return limited
 
@@ -220,6 +223,13 @@ export async function POST(
     // Calculate the relative path for storage and serving
     const relativePath = path.join("/uploads", filename).replace(/\\/g, "/")
 
+    // Flag a screenshot already used in this event for the reviewers.
+    const contentHash = imageContentHash(buffer)
+    const duplicateImageOf = await findSubmissionWithImage(
+      tile.bingo.eventId,
+      contentHash
+    )
+
     // Create or update the submission in the database
     await db.transaction(async (tx) => {
       // Get or create teamTileSubmission
@@ -244,6 +254,7 @@ export async function POST(
         .insert(images)
         .values({
           path: relativePath,
+          contentHash,
         })
         .returning()
 
@@ -254,6 +265,7 @@ export async function POST(
           teamTileSubmissionId: teamTileSubmission!.id,
           submittedBy: userId,
           imageId: insertedImage!.id,
+          duplicateOfSubmissionId: duplicateImageOf,
         })
         .returning({
           id: submissions.id,

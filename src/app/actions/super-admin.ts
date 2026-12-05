@@ -1,6 +1,7 @@
 "use server"
 
 import { and, eq, isNotNull, ne, sql } from "drizzle-orm"
+import { revalidatePath } from "next/cache"
 
 import {
   clanAuditSnapshot,
@@ -25,6 +26,7 @@ import {
   hasChanges,
   joinEventAsAdminSchema,
   leaveEventStaffAccessSchema,
+  unlinkGameAccountSchema,
   updateClanMemberRoleSchema,
   updateClanSchema,
   updateEventParticipantRoleSchema,
@@ -42,6 +44,7 @@ import {
 } from "@/server/authz/membership"
 import { clans, eventParticipants, events, users } from "@/server/db/schema"
 import { createNotification } from "@/server/notifications"
+import { unlinkPluginAccount } from "@/server/plugin-accounts"
 import { revalidateAdmin } from "@/server/super-admin/revalidate"
 import {
   adminAction,
@@ -908,6 +911,53 @@ export async function leaveEventStaffAccess(input: {
   const result = await leaveEventStaffAccessAction(input)
   if (result.success) {
     revalidateAdmin({ eventIds: [input.eventId], userIds: [input.userId] })
+  }
+  return result
+}
+
+/* -------------------------------------------------------------------------- */
+/* RuneLite game accounts                                                      */
+/* -------------------------------------------------------------------------- */
+
+const unlinkGameAccountAction = adminAction(
+  "user.unlink_game_account",
+  unlinkGameAccountSchema,
+  async ({ tx, admin, input }) => {
+    const unlinked = await unlinkPluginAccount(
+      { userId: input.userId, accountHash: input.accountHash, unlinkedBy: admin.adminId },
+      tx
+    )
+    if (!unlinked) throw notFoundError("Linked game account")
+    const [user] = await tx
+      .select({ id: users.id, name: users.name, runescapeName: users.runescapeName })
+      .from(users)
+      .where(eq(users.id, input.userId))
+      .limit(1)
+    return {
+      audit: {
+        action: "user.unlink_game_account",
+        targetType: "user",
+        targetId: input.userId,
+        targetLabel: user ? userAuditLabel(user) : null,
+        before: { accountHash: input.accountHash, lastRsn: unlinked.lastRsn, linked: true },
+        after: { accountHash: input.accountHash, linked: false },
+      },
+    }
+  }
+)
+
+/**
+ * Unlinks a game account from a Player to settle a dispute (an account linked
+ * to the wrong Player). Past submissions stay as they are.
+ */
+export async function unlinkGameAccountAsAdmin(input: {
+  userId: string
+  accountHash: string
+}): Promise<AdminResult> {
+  const result = await unlinkGameAccountAction(input)
+  if (result.success) {
+    revalidateAdmin({ userIds: [input.userId] })
+    revalidatePath("/super-admin/runelite")
   }
   return result
 }

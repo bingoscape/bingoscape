@@ -24,6 +24,8 @@ import { CommentForm } from "@/components/comment-form"
 import { SubmissionCommentDisplay } from "@/components/submission-comment"
 import { SubmissionUploadForm } from "@/components/submission-upload-form"
 import { getOptimizedImageUrl } from "@/lib/utils"
+import { autoMatchReasonLabel } from "@/lib/auto-submission"
+import { DuplicateImageNotice } from "@/components/duplicate-image-notice"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Collapsible, CollapsibleContent } from "@/components/ui/collapsible"
 import {
@@ -1006,6 +1008,8 @@ export function SubmissionsTab({
                           />
                         </div>
                         
+                        <DuplicateImageNotice duplicateOfSubmissionId={submission.duplicateOfSubmissionId} />
+
                         {/* Auto-submission metadata */}
                         {submission.isAutoSubmission && (
                           <div className="shrink-0 space-y-1 rounded-md border border-info bg-info/10 p-3 grid grid-cols-1 @md:grid-cols-2 gap-x-4 min-w-0">
@@ -1017,6 +1021,12 @@ export function SubmissionsTab({
                             )}
                             {submission.pluginAccountName && (
                               <div className="flex min-w-0 items-start gap-1 text-sm text-muted-foreground"><User className="mt-0.5 h-4 w-4 shrink-0" /> <span className="min-w-0 wrap-anywhere">{submission.pluginAccountName}</span></div>
+                            )}
+                            {submission.autoMatchReason && (
+                              <div className="@md:col-span-2 min-w-0 wrap-anywhere text-sm text-warning">
+                                <span className="font-medium">Needs review:</span>{" "}
+                                {autoMatchReasonLabel(submission.autoMatchReason)}
+                              </div>
                             )}
                           </div>
                         )}

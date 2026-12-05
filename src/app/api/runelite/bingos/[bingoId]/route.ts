@@ -1,7 +1,7 @@
 import { type NextRequest, NextResponse } from "next/server"
 import { logger } from "@/lib/logger"
-import { validateApiKey } from "@/lib/api-auth"
-import { bingoBoardRateLimiter } from "@/lib/rate-limit"
+import { requireApiKey } from "@/lib/api-auth"
+import { limitRequest } from "@/server/rate-limit"
 import { computeEtag, ifNoneMatchHits } from "@/lib/etag"
 import { db } from "@/server/db"
 import { bingos, teamMembers } from "@/server/db/schema"
@@ -21,21 +21,12 @@ export async function GET(
   const params = await props.params
   try {
     // Validate API key
-    const userId = await validateApiKey(request)
-    if (!userId) {
-      return NextResponse.json({ error: "Invalid API key" }, { status: 401 })
-    }
+    const auth = await requireApiKey(request)
+    if ("response" in auth) return auth.response
+    const userId = auth.userId
 
-    const rate = bingoBoardRateLimiter(userId)
-    if (!rate.allowed) {
-      return NextResponse.json(
-        { error: "Too many requests" },
-        {
-          status: 429,
-          headers: { "Retry-After": String(rate.retryAfterSeconds) },
-        }
-      )
-    }
+    const limited = await limitRequest("runeliteBoard", request, userId)
+    if (limited) return limited
 
     const bingoId = params.bingoId
 

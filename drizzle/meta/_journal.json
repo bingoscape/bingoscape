@@ -351,6 +351,69 @@
       "when": 1796310000000,
       "tag": "0049_event_timestamps_timestamptz",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1796409721499,
+      "tag": "0050_api_key_plugin_version",
+      "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "7",
+      "when": 1796409981115,
+      "tag": "0051_submission_plugin_trust",
+      "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1796410997667,
+      "tag": "0052_runelite_device_link",
+      "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1796412341462,
+      "tag": "0053_rate_limit_counters",
+      "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1796412591932,
+      "tag": "0054_plugin_accounts",
+      "breakpoints": true
+    },
+    {
+      "idx": 55,
+      "version": "7",
+      "when": 1796412772725,
+      "tag": "0055_image_content_hash",
+      "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "7",
+      "when": 1796413178352,
+      "tag": "0056_runelite_feed_notify",
+      "breakpoints": true
+    },
+    {
+      "idx": 57,
+      "version": "7",
+      "when": 1796414315190,
+      "tag": "0057_runelite_metrics",
+      "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1796472575249,
+      "tag": "0058_game_account_unlink",
+      "breakpoints": true
     }
   ]
 }

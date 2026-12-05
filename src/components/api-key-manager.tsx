@@ -32,10 +32,32 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog"
-import { Key, Plus, Trash2, Copy } from "lucide-react"
+import { Checkbox } from "@/components/ui/checkbox"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
+import Link from "next/link"
+import {
+  Key,
+  Plus,
+  Trash2,
+  Copy,
+  ExternalLink,
+  Link2,
+  TriangleAlert,
+} from "lucide-react"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { formatDistanceToNow } from "date-fns"
-import { createApiKey, deleteApiKey, revokeApiKey } from "@/app/actions/api-keys"
+import {
+  createApiKey,
+  deleteApiKey,
+  revokeApiKey,
+} from "@/app/actions/api-keys"
 import { useFormStatus } from "react-dom"
 
 interface ApiKey {
@@ -52,6 +74,15 @@ interface ApiKey {
   status: "active" | "revoked" | "expired"
 }
 
+/** The RuneLite Plugin Hub page of the plugin. */
+export const PLUGIN_HUB_URL =
+  "https://runelite.net/plugin-hub/show/bingoscape-companion"
+
+interface CreatedKey {
+  key: string
+  scopes: string[]
+}
+
 function CreateButton() {
   const { pending } = useFormStatus()
   return (
@@ -61,10 +92,100 @@ function CreateButton() {
   )
 }
 
+/** The primary way to connect RuneLite: linking with a code. */
+function LinkRuneLiteButton() {
+  return (
+    <Button asChild>
+      <Link href="/profile/runelite">
+        <Link2 className="mr-2 h-4 w-4" />
+        Link RuneLite
+      </Link>
+    </Button>
+  )
+}
+
+function CreatedKeyCard({
+  created,
+  onDone,
+  onCopy,
+}: {
+  created: CreatedKey
+  onDone: () => void
+  onCopy: (text: string) => void
+}) {
+  const readOnly = !created.scopes.includes("submit")
+  return (
+    <Card className="border-success bg-success/5 mb-6">
+      <CardHeader>
+        <CardTitle className="text-success">
+          Key created: connect RuneLite
+        </CardTitle>
+        <CardDescription>
+          Copy the key now. It is shown only this once; if you lose it, create a
+          new one.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <div className="flex items-center space-x-2">
+          <Input
+            value={created.key}
+            readOnly
+            className="bg-background font-mono"
+            aria-label="New API key"
+            onFocus={(e) => e.currentTarget.select()}
+          />
+          <Button
+            size="icon"
+            onClick={() => onCopy(created.key)}
+            aria-label="Copy API key"
+          >
+            <Copy className="h-4 w-4" />
+          </Button>
+        </div>
+        {readOnly && (
+          <p className="text-warning text-sm">
+            This read-only key cannot submit screenshots or drops. Create a key
+            without &quot;Read-only&quot; to use auto-submissions.
+          </p>
+        )}
+        <ol className="text-muted-foreground list-decimal space-y-1 pl-5 text-sm">
+          <li>
+            Install the BingoScape plugin from the{" "}
+            <a
+              href={PLUGIN_HUB_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-foreground inline-flex items-center gap-1 underline underline-offset-2"
+            >
+              RuneLite Plugin Hub
+              <ExternalLink className="h-3 w-3" aria-hidden="true" />
+            </a>
+            .
+          </li>
+          <li>
+            Open RuneLite → Configuration → BingoScape → API Key and paste the
+            key.
+          </li>
+          <li>
+            Open the BingoScape side panel: it shows who you are connected as.
+          </li>
+        </ol>
+      </CardContent>
+      <CardFooter>
+        <Button variant="outline" onClick={onDone}>
+          I&apos;ve copied my key
+        </Button>
+      </CardFooter>
+    </Card>
+  )
+}
+
 export function ApiKeyManager({ initialKeys }: { initialKeys: ApiKey[] }) {
   const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false)
-  const [newlyCreatedKey, setNewlyCreatedKey] = useState<string | null>(null)
-  
+  const [newlyCreatedKey, setNewlyCreatedKey] = useState<CreatedKey | null>(
+    null
+  )
+
   const [keyToDelete, setKeyToDelete] = useState<string | null>(null)
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false)
   const [isPendingDelete, startDeleteTransition] = useTransition()
@@ -73,9 +194,12 @@ export function ApiKeyManager({ initialKeys }: { initialKeys: ApiKey[] }) {
 
   useEffect(() => {
     if (createState?.success && createState.key) {
-      const newKey = createState.key.key
+      const newKey: CreatedKey = {
+        key: createState.key.key,
+        scopes: createState.key.scopes,
+      }
       setTimeout(() => {
-        setNewlyCreatedKey(newKey || null)
+        setNewlyCreatedKey(newKey)
         setIsCreateDialogOpen(false)
         toast({
           title: "Success",
@@ -120,114 +244,130 @@ export function ApiKeyManager({ initialKeys }: { initialKeys: ApiKey[] }) {
     })
   }
 
-  const copyToClipboard = (text: string) => {
-    navigator.clipboard.writeText(text).catch(console.error)
-    toast({
-      title: "Copied",
-      description: "API key copied to clipboard",
-    })
+  const copyToClipboard = async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text)
+      toast({
+        title: "Copied",
+        description: "API key copied to clipboard",
+      })
+    } catch {
+      toast({
+        title: "Could not copy",
+        description: "Select the key and copy it by hand (Ctrl+C).",
+        variant: "destructive",
+      })
+    }
   }
 
   return (
     <div>
       <div className="mb-6 flex items-center justify-between">
         <div>
-          <h1 className="text-3xl font-bold">API Keys</h1>
-          <p className="text-muted-foreground mt-2">Manage keys for RuneLite integration.</p>
+          <h1 className="text-3xl font-bold">RuneLite</h1>
+          <p className="text-muted-foreground mt-2">
+            Advanced: API keys for the BingoScape RuneLite plugin and your own
+            scripts.
+          </p>
         </div>
-        <Dialog open={isCreateDialogOpen} onOpenChange={setIsCreateDialogOpen}>
-          <DialogTrigger asChild>
-            <Button>
-              <Plus className="mr-2 h-4 w-4" />
-              Create API Key
-            </Button>
-          </DialogTrigger>
-          <DialogContent>
-            <form action={createFormAction}>
-              <DialogHeader>
-                <DialogTitle>Create New API Key</DialogTitle>
-                <DialogDescription>
-                  API keys allow RuneLite plugins to access your Bingoscape account. Keep your keys secure.
-                </DialogDescription>
-              </DialogHeader>
-              <div className="grid gap-4 py-4">
-                <div className="grid gap-2">
-                  <Label htmlFor="name">Key Name</Label>
-                  <Input id="name" name="name" placeholder="My RuneLite Plugin" required />
+        <div className="flex flex-wrap items-center gap-2">
+          <LinkRuneLiteButton />
+          <Dialog
+            open={isCreateDialogOpen}
+            onOpenChange={setIsCreateDialogOpen}
+          >
+            <DialogTrigger asChild>
+              <Button variant="outline">
+                <Plus className="mr-2 h-4 w-4" />
+                Create legacy key
+              </Button>
+            </DialogTrigger>
+            <DialogContent>
+              <form action={createFormAction}>
+                <DialogHeader>
+                  <DialogTitle>Create New API Key</DialogTitle>
+                  <DialogDescription>
+                    Legacy API keys still work, but linking RuneLite is safer:
+                    its tokens expire and renew on their own. Keep your keys
+                    secure.
+                  </DialogDescription>
+                </DialogHeader>
+                <div className="grid gap-4 py-4">
+                  <div className="grid gap-2">
+                    <Label htmlFor="name">Key Name</Label>
+                    <Input
+                      id="name"
+                      name="name"
+                      placeholder="My RuneLite Plugin"
+                      required
+                    />
+                  </div>
+                  <div className="grid gap-2">
+                    <Label htmlFor="description">Description (Optional)</Label>
+                    <Input
+                      id="description"
+                      name="description"
+                      placeholder="Used for my personal RuneLite client"
+                    />
+                  </div>
+                  <div className="grid gap-2">
+                    <Label htmlFor="expiresInDays">Expires</Label>
+                    <Select name="expiresInDays" defaultValue="never">
+                      <SelectTrigger id="expiresInDays">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="never">Never</SelectItem>
+                        <SelectItem value="30">In 30 days</SelectItem>
+                        <SelectItem value="90">In 90 days</SelectItem>
+                        <SelectItem value="365">In 1 year</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Checkbox id="readOnly" name="readOnly" />
+                    <Label htmlFor="readOnly">
+                      Read-only (cannot submit images or drops)
+                    </Label>
+                  </div>
                 </div>
-                <div className="grid gap-2">
-                  <Label htmlFor="description">Description (Optional)</Label>
-                  <Input id="description" name="description" placeholder="Used for my personal RuneLite client" />
-                </div>
-                <div className="grid gap-2">
-                  <Label htmlFor="expiresInDays">Expires</Label>
-                  <select
-                    id="expiresInDays"
-                    name="expiresInDays"
-                    defaultValue=""
-                    className="border-input bg-background h-9 rounded-md border px-3 text-sm"
-                  >
-                    <option value="">Never</option>
-                    <option value="30">In 30 days</option>
-                    <option value="90">In 90 days</option>
-                    <option value="365">In 1 year</option>
-                  </select>
-                </div>
-                <div className="flex items-center gap-2">
-                  <input id="readOnly" name="readOnly" type="checkbox" />
-                  <Label htmlFor="readOnly">
-                    Read-only (cannot submit images or drops)
-                  </Label>
-                </div>
-              </div>
-              <DialogFooter>
-                <CreateButton />
-              </DialogFooter>
-            </form>
-          </DialogContent>
-        </Dialog>
+                <DialogFooter>
+                  <CreateButton />
+                </DialogFooter>
+              </form>
+            </DialogContent>
+          </Dialog>
+        </div>
       </div>
 
+      <Alert className="mb-6">
+        <TriangleAlert className="h-4 w-4" />
+        <AlertTitle>API keys are deprecated</AlertTitle>
+        <AlertDescription>
+          Link RuneLite with a code instead: no key to copy, tokens that renew
+          on their own and one click to unlink. Existing keys keep working for
+          now.
+        </AlertDescription>
+      </Alert>
+
       {newlyCreatedKey && (
-        <Card className="mb-6 border-success bg-success/5">
-          <CardHeader>
-            <CardTitle className="text-success">API Key Created</CardTitle>
-            <CardDescription>
-              This is your new API key. Make sure to copy it now as you won&apos;t be able to see it again.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="flex items-center space-x-2">
-              <Input value={newlyCreatedKey} readOnly className="font-mono bg-background" />
-              <Button
-                size="icon"
-                onClick={() => copyToClipboard(newlyCreatedKey)}
-                aria-label="Copy API key"
-              >
-                <Copy className="h-4 w-4" />
-              </Button>
-            </div>
-          </CardContent>
-          <CardFooter>
-            <Button variant="outline" onClick={() => setNewlyCreatedKey(null)}>
-              I&apos;ve Copied My Key
-            </Button>
-          </CardFooter>
-        </Card>
+        <CreatedKeyCard
+          created={newlyCreatedKey}
+          onCopy={(text) => void copyToClipboard(text)}
+          onDone={() => setNewlyCreatedKey(null)}
+        />
       )}
 
       <div className="grid gap-6">
         {initialKeys.length === 0 ? (
           <Card className="flex flex-col items-center justify-center py-12 text-center">
-            <Key className="h-12 w-12 text-muted-foreground mb-4 opacity-50" />
-            <CardTitle className="mb-2">No API Keys</CardTitle>
-            <CardDescription className="max-w-sm mb-6">
-              You haven&apos;t created any API keys yet. Create one to use with the RuneLite plugin.
+            <Key className="text-muted-foreground mb-4 h-12 w-12 opacity-50" />
+            <CardTitle className="mb-2">Not connected yet</CardTitle>
+            <CardDescription className="mb-6 max-w-sm">
+              Link the BingoScape plugin in RuneLite to submit drops and see
+              your boards in game.
             </CardDescription>
-            <Button onClick={() => setIsCreateDialogOpen(true)}>
-              <Plus className="mr-2 h-4 w-4" />
-              Create API Key
-            </Button>
+            <LinkRuneLiteButton />
           </Card>
         ) : (
           initialKeys.map((key) => (
@@ -236,8 +376,11 @@ export function ApiKeyManager({ initialKeys }: { initialKeys: ApiKey[] }) {
                 <div className="flex items-start justify-between">
                   <div>
                     <CardTitle className="flex items-center text-lg">
-                      <Key className="mr-2 h-5 w-5 text-muted-foreground" />
+                      <Key className="text-muted-foreground mr-2 h-5 w-5" />
                       {key.name}
+                      <Badge variant="secondary" className="ml-2">
+                        Legacy
+                      </Badge>
                       {key.status !== "active" && (
                         <Badge variant="outline" className="ml-2">
                           {key.status === "revoked" ? "Revoked" : "Expired"}
@@ -245,7 +388,9 @@ export function ApiKeyManager({ initialKeys }: { initialKeys: ApiKey[] }) {
                       )}
                     </CardTitle>
                     {key.description && (
-                      <CardDescription className="mt-1">{key.description}</CardDescription>
+                      <CardDescription className="mt-1">
+                        {key.description}
+                      </CardDescription>
                     )}
                   </div>
                   <AlertDialog
@@ -304,9 +449,9 @@ export function ApiKeyManager({ initialKeys }: { initialKeys: ApiKey[] }) {
                 </div>
               </CardHeader>
               <CardContent>
-                <div className="text-sm text-muted-foreground space-y-1">
+                <div className="text-muted-foreground space-y-1 text-sm">
                   <div className="flex items-center">
-                    <span className="font-medium w-24">Key:</span>
+                    <span className="w-24 font-medium">Key:</span>
                     <span className="font-mono">
                       {key.keyPrefix ? `${key.keyPrefix}...` : "bsn_..."}
                     </span>
@@ -317,7 +462,7 @@ export function ApiKeyManager({ initialKeys }: { initialKeys: ApiKey[] }) {
                     )}
                   </div>
                   <div className="flex items-center">
-                    <span className="font-medium w-24">Created:</span>
+                    <span className="w-24 font-medium">Created:</span>
                     <span>
                       {formatDistanceToNow(new Date(key.createdAt), {
                         addSuffix: true,
@@ -326,7 +471,7 @@ export function ApiKeyManager({ initialKeys }: { initialKeys: ApiKey[] }) {
                   </div>
                   {key.expiresAt && (
                     <div className="flex items-center">
-                      <span className="font-medium w-24">
+                      <span className="w-24 font-medium">
                         {key.status === "expired" ? "Expired:" : "Expires:"}
                       </span>
                       <span>
@@ -337,10 +482,12 @@ export function ApiKeyManager({ initialKeys }: { initialKeys: ApiKey[] }) {
                     </div>
                   )}
                   <div className="flex items-center">
-                    <span className="font-medium w-24">Last used:</span>
+                    <span className="w-24 font-medium">Last used:</span>
                     <span>
-                      {key.lastUsed 
-                        ? formatDistanceToNow(new Date(key.lastUsed), { addSuffix: true }) 
+                      {key.lastUsed
+                        ? formatDistanceToNow(new Date(key.lastUsed), {
+                            addSuffix: true,
+                          })
                         : "Never"}
                     </span>
                   </div>

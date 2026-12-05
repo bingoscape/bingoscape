@@ -11,6 +11,7 @@ import { db } from "@/server/db"
 import {
   goalGroups,
   teamTierProgress,
+  users,
 } from "@/server/db/schema"
 import { expectNoSecrets } from "@/server/__tests__/helpers/blind-fixture"
 import {
@@ -19,7 +20,25 @@ import {
 } from "@/server/__tests__/helpers/progression-fixture"
 
 jest.mock("@/server/auth", () => ({ getServerAuthSession: jest.fn() }))
-jest.mock("@/lib/api-auth", () => ({ validateApiKey: jest.fn() }))
+// Routes call `requireApiKey`; it answers from the `validateApiKey` mock so
+// the tests pick the caller with `validateApiKey.mockResolvedValue(userId)`.
+jest.mock("@/lib/api-auth", () => {
+  const validateApiKey = jest.fn()
+  return {
+    validateApiKey,
+    requireApiKey: jest.fn(async (...args: unknown[]) => {
+      const userId = (await validateApiKey(...args)) as string | null
+      return userId
+        ? { userId, key: { kind: "api_key", keyId: "k", userId, name: "test", scopes: ["read", "submit"] } }
+        : {
+            response: Response.json(
+              { error: "Invalid API key", code: "key_unknown" },
+              { status: 401 }
+            ),
+          }
+    }),
+  }
+})
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }))
 jest.mock("@/lib/logger", () => ({
   logger: {
@@ -76,7 +95,7 @@ interface Board {
 
 function imageRequest(url: string, metadata?: unknown): Request {
   const form = new FormData()
-  form.set("image", new File(["png"], "drop.png", { type: "image/png" }))
+  form.set("image", new File([`png-${Math.random()}`], "drop.png", { type: "image/png" }))
   if (metadata) form.set("metadata", JSON.stringify(metadata))
   return new Request(url, { method: "POST", body: form })
 }
@@ -107,11 +126,16 @@ describe("progression board over the RuneLite API", () => {
 
   async function autoSubmit(index: number, userId = fx.memberAId) {
     apiKeyUser.mockResolvedValue(userId)
+    // Auto-approval needs the plugin account to be the profile RSN.
+    await db
+      .update(users)
+      .set({ runescapeName: "Climber" })
+      .where(eq(users.id, userId))
     const tileId = fx.tileIds[index]!
     const response = await autoSubmitTile(
       imageRequest(
         `http://localhost/api/runelite/tiles/${tileId}/auto-submissions`,
-        { itemId: fx.itemIdOf(index), quantity: 1 }
+        { itemId: fx.itemIdOf(index), quantity: 1, accountName: "Climber" }
       ),
       tileParams(tileId)
     )

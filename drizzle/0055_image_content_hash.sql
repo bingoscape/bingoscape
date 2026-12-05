@@ -1,0 +1,4 @@
+ALTER TABLE "bingoscape-next_images" ADD COLUMN "content_hash" varchar(64);--> statement-breakpoint
+ALTER TABLE "bingoscape-next_submissions" ADD COLUMN "duplicate_of_submission_id" uuid;--> statement-breakpoint
+ALTER TABLE "bingoscape-next_submissions" ADD CONSTRAINT "bingoscape-next_submissions_duplicate_of_submission_id_bingoscape-next_submissions_id_fk" FOREIGN KEY ("duplicate_of_submission_id") REFERENCES "public"."bingoscape-next_submissions"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+CREATE INDEX "images_content_hash_idx" ON "bingoscape-next_images" USING btree ("content_hash");

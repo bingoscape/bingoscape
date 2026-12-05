@@ -38,6 +38,12 @@ export const env = createEnv({
     // "report-only". Read per request by src/proxy.ts, so a change needs a
     // restart of the container, not a rebuild.
     CSP_MODE: z.enum(["report-only", "enforce", "off"]).optional(),
+    // Oldest supported RuneLite plugin version (e.g. "1.4.0"), advertised by
+    // /api/runelite/v1/meta; default "1.0.0". With
+    // RUNELITE_ENFORCE_MIN_PLUGIN_VERSION=on the RuneLite routes also refuse
+    // older plugins (426). Read per request (src/lib/runelite-api.ts).
+    RUNELITE_MIN_PLUGIN_VERSION: z.string().optional(),
+    RUNELITE_ENFORCE_MIN_PLUGIN_VERSION: z.string().optional(),
   },
 
   /**
@@ -66,6 +72,9 @@ export const env = createEnv({
     GOOGLE_CLIENT_SECRET: process.env.GOOGLE_CLIENT_SECRET,
     RBAC_READ_POLICY: process.env.RBAC_READ_POLICY,
     CSP_MODE: process.env.CSP_MODE,
+    RUNELITE_MIN_PLUGIN_VERSION: process.env.RUNELITE_MIN_PLUGIN_VERSION,
+    RUNELITE_ENFORCE_MIN_PLUGIN_VERSION:
+      process.env.RUNELITE_ENFORCE_MIN_PLUGIN_VERSION,
   },
   /**
    * Run `build` or `dev` with `SKIP_ENV_VALIDATION` to skip env validation. This is especially

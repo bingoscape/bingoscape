@@ -106,6 +106,10 @@ import {
   type CreateGoalsOptions as SharedCreateGoalsOptions,
   type NewGoalInput as SharedNewGoalInput,
 } from "@/server/goal-create"
+import {
+  findSubmissionWithImage,
+  imageContentHash,
+} from "@/server/submission-images"
 
 /**
  * A refused Board edit: a battleship rule keeps its message, an AuthzError its
@@ -1335,6 +1339,13 @@ export async function submitImage(formData: FormData) {
     // Calculate the relative path for storage and serving
     const relativePath = path.join("/uploads", filename).replace(/\\/g, "/")
 
+    // Flag a screenshot already used in this event for the reviewers.
+    const contentHash = imageContentHash(buffer)
+    const duplicateImageOf = await findSubmissionWithImage(
+      bingoResult.eventId,
+      contentHash
+    )
+
     const newSubmission = await db.transaction(async (tx) => {
       // Get or create teamTileSubmission
       const [teamTileSubmission] = await tx
@@ -1358,6 +1369,7 @@ export async function submitImage(formData: FormData) {
         .insert(images)
         .values({
           path: relativePath,
+          contentHash,
         })
         .returning()
 
@@ -1368,6 +1380,7 @@ export async function submitImage(formData: FormData) {
           teamTileSubmissionId: teamTileSubmission!.id,
           submittedBy: targetUserId,
           imageId: insertedImage!.id,
+          duplicateOfSubmissionId: duplicateImageOf,
           // No goalId here - will be assigned during review
         })
         .returning()

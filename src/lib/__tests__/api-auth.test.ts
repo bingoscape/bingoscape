@@ -6,10 +6,15 @@ import { eq } from "drizzle-orm"
 import {
   LAST_USED_THROTTLE_MS,
   checkApiKey,
+  requireApiKey,
   validateApiKey,
 } from "@/lib/api-auth"
 import { hashApiKey } from "@/lib/api-key"
-import { createApiKeyForUser, revokeApiKeyForUser } from "@/server/api-keys"
+import {
+  createApiKeyForUser,
+  hasActiveApiKey,
+  revokeApiKeyForUser,
+} from "@/server/api-keys"
 import { db } from "@/server/db"
 import { apiKeys, users } from "@/server/db/schema"
 
@@ -191,5 +196,162 @@ describe("checkApiKey (hashed keys, expiry, revocation, scopes)", () => {
     expect((await rowFor(created.id)).revokedAt).toBeNull()
     expect(await revokeApiKeyForUser(userId, created.id)).toBe(true)
     expect((await rowFor(created.id)).revokedAt).toBeInstanceOf(Date)
+  })
+})
+
+describe("requireApiKey (rejection codes and plugin version)", () => {
+  const suffix = Math.random().toString(36).slice(2)
+  let userId: string
+
+  beforeEach(async () => {
+    const [user] = await db
+      .insert(users)
+      .values({ name: "key owner", email: `require-owner-${suffix}@example.test` })
+      .returning({ id: users.id })
+    userId = user!.id
+  })
+
+  afterEach(async () => {
+    await db.delete(users).where(eq(users.id, userId))
+  })
+
+  const request = (key?: string, headers: Record<string, string> = {}) =>
+    new Request("http://localhost/x", {
+      headers: key ? { Authorization: `Bearer ${key}`, ...headers } : headers,
+    })
+
+  async function rejection(req: Request, scope?: "read" | "submit") {
+    const result = await requireApiKey(req, scope)
+    if (!("response" in result)) throw new Error("expected a rejection")
+    return {
+      status: result.response.status,
+      body: (await result.response.json()) as { error: string; code: string },
+    }
+  }
+
+  it("accepts a valid key and returns its owner", async () => {
+    const created = await createApiKeyForUser(userId, { name: "ok" })
+    expect(await requireApiKey(request(created.key))).toMatchObject({
+      userId,
+      key: { keyId: created.id, kind: "api_key" },
+    })
+  })
+
+  it("answers 401 key_missing without an Authorization header", async () => {
+    expect(await rejection(request())).toMatchObject({
+      status: 401,
+      body: { code: "key_missing" },
+    })
+  })
+
+  it("answers 401 key_unknown for an unknown key", async () => {
+    expect(await rejection(request("bsn_nope"))).toMatchObject({
+      status: 401,
+      body: { code: "key_unknown" },
+    })
+  })
+
+  it("answers 401 key_revoked for a revoked key", async () => {
+    const created = await createApiKeyForUser(userId, { name: "gone" })
+    await revokeApiKeyForUser(userId, created.id)
+    expect(await rejection(request(created.key))).toMatchObject({
+      status: 401,
+      body: { code: "key_revoked" },
+    })
+  })
+
+  it("answers 401 key_expired for an expired key", async () => {
+    const created = await createApiKeyForUser(userId, {
+      name: "old",
+      expiresAt: new Date(Date.now() - 1000),
+    })
+    expect(await rejection(request(created.key))).toMatchObject({
+      status: 401,
+      body: { code: "key_expired" },
+    })
+  })
+
+  it("answers 403 key_missing_scope for a read-only key on a submit route", async () => {
+    const created = await createApiKeyForUser(userId, {
+      name: "ro",
+      scopes: ["read"],
+    })
+    expect(await rejection(request(created.key), "submit")).toMatchObject({
+      status: 403,
+      body: { code: "key_missing_scope" },
+    })
+  })
+
+  it("records the plugin version header on the key", async () => {
+    const created = await createApiKeyForUser(userId, { name: "versioned" })
+
+    await requireApiKey(
+      request(created.key, { "X-BingoScape-Plugin": "1.4.2" })
+    )
+
+    const row = await db.query.apiKeys.findFirst({
+      where: eq(apiKeys.id, created.id),
+    })
+    expect(row!.lastPluginVersion).toBe("1.4.2")
+  })
+
+  it("updates the stored plugin version when it changes within the lastUsed window", async () => {
+    const created = await createApiKeyForUser(userId, { name: "upgraded" })
+    await requireApiKey(request(created.key, { "X-BingoScape-Plugin": "1.0.0" }))
+
+    await requireApiKey(request(created.key, { "X-BingoScape-Plugin": "1.1.0" }))
+
+    const row = await db.query.apiKeys.findFirst({
+      where: eq(apiKeys.id, created.id),
+    })
+    expect(row!.lastPluginVersion).toBe("1.1.0")
+  })
+
+  it("ignores an over-long plugin version header", async () => {
+    const created = await createApiKeyForUser(userId, { name: "noisy" })
+
+    await requireApiKey(
+      request(created.key, { "X-BingoScape-Plugin": "x".repeat(200) })
+    )
+
+    const row = await db.query.apiKeys.findFirst({
+      where: eq(apiKeys.id, created.id),
+    })
+    expect(row!.lastPluginVersion).toBeNull()
+  })
+})
+
+describe("hasActiveApiKey", () => {
+  const suffix = Math.random().toString(36).slice(2)
+  let userId: string
+
+  beforeEach(async () => {
+    const [user] = await db
+      .insert(users)
+      .values({ name: "key owner", email: `active-owner-${suffix}@example.test` })
+      .returning({ id: users.id })
+    userId = user!.id
+  })
+
+  afterEach(async () => {
+    await db.delete(users).where(eq(users.id, userId))
+  })
+
+  it("is false without keys and with only revoked or expired keys", async () => {
+    expect(await hasActiveApiKey(userId)).toBe(false)
+    const revoked = await createApiKeyForUser(userId, { name: "r" })
+    await revokeApiKeyForUser(userId, revoked.id)
+    await createApiKeyForUser(userId, {
+      name: "e",
+      expiresAt: new Date(Date.now() - 1000),
+    })
+
+    expect(await hasActiveApiKey(userId)).toBe(false)
+  })
+
+  it("is true with an active key", async () => {
+    await createApiKeyForUser(userId, { name: "a" })
+
+    expect(await hasActiveApiKey(userId)).toBe(true)
   })
 })
