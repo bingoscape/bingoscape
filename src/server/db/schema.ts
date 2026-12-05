@@ -1562,11 +1562,15 @@ export const deviceAuthorizations = createTable(
 
 /**
  * The RuneLite game accounts of a user, by `client.getAccountHash()` (stable
- * across name changes). `linked_at` is set when the user vouched for the
- * account: they approved a device link that reported it, or it was played on
- * a device they linked. Accounts only seen through a legacy API key stay
- * unlinked. One account hash is linked to at most one user. `last_rsn`
- * follows name changes.
+ * across name changes). A row means the user played the account with the
+ * plugin (seen); `linked_at` is set once it is trusted for automatic
+ * approval: the user approved a device link that reported it, a linked device
+ * reported it under the profile RSN, or the user linked it on the RuneLite
+ * page (`LinkReason` in `src/server/plugin-accounts.ts`). Accounts only seen
+ * through a legacy API key stay unlinked. One account hash is linked to at
+ * most one user. Unlinking (by the user or a super admin) clears `linked_at`
+ * and records `unlinked_at`/`unlinked_by`; the row stays. `last_rsn` follows
+ * name changes.
  */
 export const pluginAccounts = createTable(
   "plugin_accounts",
@@ -1578,6 +1582,11 @@ export const pluginAccounts = createTable(
     accountHash: varchar("account_hash", { length: 32 }).notNull(),
     lastRsn: varchar("last_rsn", { length: 12 }),
     linkedAt: timestamp("linked_at", { withTimezone: true }),
+    /** When and by whom the link was last removed; cleared by linking again. */
+    unlinkedAt: timestamp("unlinked_at", { withTimezone: true }),
+    unlinkedBy: uuid("unlinked_by").references(() => users.id, {
+      onDelete: "set null",
+    }),
     firstSeenAt: timestamp("first_seen_at", { withTimezone: true })
       .defaultNow()
       .notNull(),

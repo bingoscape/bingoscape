@@ -1,0 +1,3 @@
+ALTER TABLE "bingoscape-next_plugin_accounts" ADD COLUMN "unlinked_at" timestamp with time zone;--> statement-breakpoint
+ALTER TABLE "bingoscape-next_plugin_accounts" ADD COLUMN "unlinked_by" uuid;--> statement-breakpoint
+ALTER TABLE "bingoscape-next_plugin_accounts" ADD CONSTRAINT "bingoscape-next_plugin_accounts_unlinked_by_bingoscape-next_user_id_fk" FOREIGN KEY ("unlinked_by") REFERENCES "public"."bingoscape-next_user"("id") ON DELETE set null ON UPDATE no action;
