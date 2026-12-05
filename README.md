@@ -186,11 +186,11 @@ Variables are validated in `src/env.js`. Some are read directly from `process.en
 | `WISEOLDMAN_API_KEY`                         | no                   | Wise Old Man API key for higher rate limits.                                                                                                                           |
 | `NEXT_PUBLIC_BASE_URL`                       | no                   | Base URL used for public event page metadata. Defaults to `https://bingoscape.org`.                                                                                    |
 | `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY`         | production (Docker)  | Stable key for server action IDs; without it open browser tabs break after a deploy. Generate with `openssl rand -base64 32`.                                          |
-| `NOINDEX`                                    | no                   | `1` on staging: every response sends `X-Robots-Tag: noindex, nofollow` and `/robots.txt` disallows all crawlers. Read at runtime.                                     |
+| `NOINDEX`                                    | no                   | `1` on staging and test: every response sends `X-Robots-Tag: noindex, nofollow` and `/robots.txt` disallows all crawlers. Read at runtime.                                     |
 | `SKIP_ENV_VALIDATION`                        | no                   | Set to `1` to skip validation (Docker build, CI).                                                                                                                      |
 | `NODE_ENV`                                   | no                   | `development`, `test` or `production`.                                                                                                                                 |
 
-`docker-compose.coolify.yml` also reads `IMAGE_TAG`, `HOST_UPLOADS_DIR` and `HOST_OSRS_IMAGE_CACHE_DIR` (see [docs/COOLIFY.md](docs/COOLIFY.md)).
+`docker-compose.coolify.yml` also reads `IMAGE_TAG`, `HOST_UPLOADS_DIR`, `HOST_OSRS_IMAGE_CACHE_DIR`, and for the migrator on the test environment only `ALLOW_DB_RESET` and `RESET_DB` (see [docs/COOLIFY.md](docs/COOLIFY.md)).
 
 ## Scripts
 
@@ -261,11 +261,12 @@ API version 2.1 is additive. Board payloads carry `apiVersion: "2.1"`, progressi
 
 ## Deployment
 
-Production (`bingoscape.org`) and staging (`staging.bingoscape.org`) run on [Coolify](https://coolify.io), on one server. Coolify's proxy (Traefik) terminates TLS. Each environment is a Coolify Docker Compose resource reading `docker-compose.coolify.yml`, with its own PostgreSQL database, secrets and host directories.
+Production (`bingoscape.org`), staging (`staging.bingoscape.org`) and test (`test.bingoscape.org`) run on [Coolify](https://coolify.io), on one server. Coolify's proxy (Traefik) terminates TLS. Each environment is a Coolify Docker Compose resource reading `docker-compose.coolify.yml`, with its own PostgreSQL database, secrets and host directories.
 
 - Images: `ghcr.io/bingoscape/bingoscape` (target `runner`, the app) and `ghcr.io/bingoscape/bingoscape-migrator` (target `migrator`, runs `drizzle-kit migrate`). Both receive the same tags, so one `IMAGE_TAG` selects both. Coolify pulls them and builds nothing.
 - CI (`.github/workflows/ci-cd.yml`) runs on pull requests to `main`, pushes to `main` and `v*.*.*` tags: lint, type check, tests, then a Docker build of both targets on Node 24. Pull requests only build. Pushes to `main` publish `:main` and `:sha-<short>`. Release tags publish `:X.Y.Z`, `:X.Y`, `:X` (no `v`) and, for tags without a pre-release suffix, `:latest`.
 - Staging deploys automatically: every push to `main` deploys its `sha-<short>` image. Staging is public but not indexed (`NOINDEX=1`).
+- Test (`test.bingoscape.org`) is one shared slot for feature branches: run _CI/CD_ by hand on a branch and tick **Deploy to test**. Its database is reset (wiped, migrated, seeded) on every deploy unless **Reset the test database** is unticked. See [docs/COOLIFY.md](docs/COOLIFY.md#test-environment).
 - Production deploys with _Deploy to Production (Coolify)_ (`.github/workflows/deploy-coolify.yml`): by hand with `sha-<short>` or a release version such as `1.2.3`, and automatically for every published release that is not a pre-release. It backs up the database, then deploys.
 - Every deploy runs the migrations (`migrate`) before the app starts. A failed migration stops the deploy. Coolify gives compose resources no rolling update, so a deploy has a short downtime, and a failed deploy leaves the site down until the previous tag is deployed again. Rollback = deploy an earlier tag; the database is not reverted.
 - Uploads and the OSRS Wiki image cache are bind-mounted from `/data/bingoscape/<env>/` on the host. The cache is regenerable and not backed up; see [docs/OSRS-IMAGE-CACHE.md](docs/OSRS-IMAGE-CACHE.md).

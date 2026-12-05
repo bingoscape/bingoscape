@@ -38,10 +38,18 @@ COPY package.json ./package.json
 COPY drizzle ./drizzle
 COPY drizzle.config.prod.js ./drizzle.config.js
 COPY src/server/db ./src/server/db
+COPY scripts/prepare-database.ts ./scripts/prepare-database.ts
+
+# The prepare-database command (#279): resets the test environment's database
+# when its guards allow it, runs the migrations, and seeds after a reset.
+# Without the reset variables it only migrates, like `drizzle-kit migrate`.
+RUN node_modules/.bin/esbuild scripts/prepare-database.ts --bundle \
+    --platform=node --format=esm --packages=external --log-level=warning \
+    --outfile=prepare-database.mjs
 
 USER node
 
-CMD ["node_modules/.bin/drizzle-kit", "migrate"]
+CMD ["node", "prepare-database.mjs"]
 
 # Production image: only the traced standalone output
 FROM base AS runner
