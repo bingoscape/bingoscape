@@ -157,6 +157,15 @@ describe("POST /api/runelite/auth", () => {
     })
     expect(row!.lastPluginVersion).toBe("2.0.1")
   })
+
+  it("answers 400, not 500, for a request without a JSON body", async () => {
+    const response = await postAuth(
+      new Request("http://localhost/api/runelite/auth", { method: "POST" })
+    )
+
+    expect(response.status).toBe(400)
+    expect(await response.json()).toMatchObject({ valid: false })
+  })
 })
 
 describe("GET /api/runelite/events", () => {

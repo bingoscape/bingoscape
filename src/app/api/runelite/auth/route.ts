@@ -21,8 +21,8 @@ export async function POST(req: Request) {
   if (outdated) return outdated
 
   try {
-    // Parse request body
-    const body = await req.json()
+    // A missing or malformed JSON body is the caller's mistake (400).
+    const body: unknown = await req.json().catch(() => null)
 
     // Validate request body
     const schema = z.object({
