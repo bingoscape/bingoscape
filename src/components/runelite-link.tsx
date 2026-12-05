@@ -107,9 +107,21 @@ interface DeviceLinkApprovalProps {
   link: PendingLinkView
   /** The RSN on the user's profile; the plugin's RSN is offered when it differs. */
   profileRsn: string | null
+  /**
+   * Where the link stands when the page renders: after Approve or Deny (and
+   * on reload) the screen keeps showing that outcome.
+   */
+  state?: "pending" | "approved" | "connected" | "denied"
   /** How often the page asks whether RuneLite picked up the link. */
   pollMs?: number
 }
+
+const INITIAL_PHASE = {
+  pending: "deciding",
+  approved: "waiting",
+  connected: "connected",
+  denied: "denied",
+} as const
 
 type Phase =
   | "deciding"
@@ -126,13 +138,14 @@ type Phase =
 export function DeviceLinkApproval({
   link,
   profileRsn,
+  state = "pending",
   pollMs = 2000,
 }: DeviceLinkApprovalProps) {
   const router = useRouter()
   const offerRsn = !!link.rsn && !rsnMatches(link.rsn, profileRsn)
   // Without a profile RSN, using the game account's name is the obvious choice.
   const [useRsn, setUseRsn] = useState(offerRsn && !profileRsn)
-  const [phase, setPhase] = useState<Phase>("deciding")
+  const [phase, setPhase] = useState<Phase>(INITIAL_PHASE[state])
   const [error, setError] = useState<string | null>(null)
 
   const checkStatus = useCallback(async () => {

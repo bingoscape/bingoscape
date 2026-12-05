@@ -220,19 +220,9 @@ export interface PendingDeviceLink {
   expiresAt: Date
 }
 
-/** The pending, unexpired link with this user code, or null. */
-export async function findPendingDeviceLink(
-  userCodeInput: string,
-  now: Date = new Date()
-): Promise<PendingDeviceLink | null> {
-  const userCode = normalizeUserCode(userCodeInput)
-  if (!userCode) return null
-  const [row] = await db
-    .select()
-    .from(deviceAuthorizations)
-    .where(eq(deviceAuthorizations.userCode, userCode))
-    .limit(1)
-  if (!row || row.status !== "pending" || row.expiresAt <= now) return null
+function toPendingDeviceLink(
+  row: typeof deviceAuthorizations.$inferSelect
+): PendingDeviceLink {
   return {
     userCode: row.userCode,
     deviceName: row.deviceName,
@@ -244,17 +234,53 @@ export async function findPendingDeviceLink(
 }
 
 /**
- * The pending link for the link page, rate limited per user
+ * A link code as the link page shows it to `userId`: `pending` (the approval
+ * screen), or the outcome of the user's own decision: `approved` (waiting for
+ * the plugin), `connected` (the plugin picked up its tokens) or `denied`.
+ */
+export interface DeviceLinkForUser extends PendingDeviceLink {
+  state: "pending" | "approved" | "connected" | "denied"
+}
+
+/**
+ * The link with this user code as `userId` may see it, or null (not found)
+ * for codes that are unknown, expired or decided by another user.
+ */
+export async function findDeviceLinkForUser(
+  userId: string,
+  userCodeInput: string,
+  now: Date = new Date()
+): Promise<DeviceLinkForUser | null> {
+  const userCode = normalizeUserCode(userCodeInput)
+  if (!userCode) return null
+  const [row] = await db
+    .select()
+    .from(deviceAuthorizations)
+    .where(eq(deviceAuthorizations.userCode, userCode))
+    .limit(1)
+  if (!row) return null
+  const link = toPendingDeviceLink(row)
+  if (row.status === "pending") {
+    return row.expiresAt <= now ? null : { ...link, state: "pending" }
+  }
+  if (row.userId !== userId) return null
+  if (row.status === "consumed") return { ...link, state: "connected" }
+  if (row.expiresAt <= now) return null
+  return { ...link, state: row.status }
+}
+
+/**
+ * The link for the link page (`findDeviceLinkForUser`), rate limited per user
  * (`runeliteLinkCode`) so a signed-in user cannot walk the code space and see
  * other people's pending devices.
  */
 export async function lookupDeviceLinkForUser(
   userId: string,
   userCodeInput: string
-): Promise<PendingDeviceLink | null | "rate_limited"> {
+): Promise<DeviceLinkForUser | null | "rate_limited"> {
   const limited = await checkRateLimit("runeliteLinkCode", `user:${userId}`)
   if (!limited.allowed) return "rate_limited"
-  return findPendingDeviceLink(userCodeInput)
+  return findDeviceLinkForUser(userId, userCodeInput)
 }
 
 export type DeviceLinkDecision =

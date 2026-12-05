@@ -57,7 +57,7 @@ export default async function RuneLitePage({ searchParams }: RuneLitePageProps) 
   ])
 
   const rateLimited = lookup === "rate_limited"
-  const pending = rateLimited ? null : lookup
+  const link = rateLimited ? null : lookup
 
   return (
     <div className="space-y-6">
@@ -75,14 +75,15 @@ export default async function RuneLitePage({ searchParams }: RuneLitePageProps) 
         }}
       />
 
-      {pending ? (
+      {link ? (
         <DeviceLinkApproval
           link={{
-            userCode: pending.userCode,
-            deviceName: pending.deviceName,
-            rsn: pending.rsn,
-            pluginVersion: pending.pluginVersion,
+            userCode: link.userCode,
+            deviceName: link.deviceName,
+            rsn: link.rsn,
+            pluginVersion: link.pluginVersion,
           }}
+          state={link.state}
           profileRsn={profile?.runescapeName ?? null}
         />
       ) : (
