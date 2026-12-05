@@ -53,6 +53,10 @@ const consoleLogger: PrepareDatabaseLogger = {
 
 const noSeed: Seed = async () => undefined
 
+const AFTER_RESET_FAILURE =
+  "The migrations or the seed failed after the reset: the database was wiped and is now empty or half migrated. " +
+  "Fix it by deploying again, with the reset ticked, a branch whose migrations work."
+
 export async function prepareDatabase({
   databaseUrl,
   env,
@@ -64,12 +68,19 @@ export async function prepareDatabase({
   try {
     const reset = await resetIfAllowed(sql, env, logger)
 
-    logger.info("Running migrations")
-    await migrate(drizzle(sql), { migrationsFolder })
+    try {
+      logger.info("Running migrations")
+      await migrate(drizzle(sql), { migrationsFolder })
 
-    if (reset) {
-      logger.info("Seeding")
-      await seed(sql)
+      if (reset) {
+        logger.info("Seeding")
+        await seed(sql)
+      }
+    } catch (error) {
+      // The reset has already been committed: the database stays empty (or
+      // half migrated) until a later deploy succeeds.
+      if (reset) logger.warn(AFTER_RESET_FAILURE)
+      throw error
     }
     logger.info("Done")
     return { reset }
@@ -110,5 +121,8 @@ async function resetIfAllowed(
     await tx.unsafe(`CREATE SCHEMA public`)
     await tx.unsafe(`GRANT USAGE ON SCHEMA public TO PUBLIC`)
   })
+  logger.info(
+    `Database "${RESETTABLE_DATABASE}" wiped. If the migrations or the seed fail now, it stays empty: deploy again, with the reset ticked, a branch whose migrations work.`
+  )
   return true
 }

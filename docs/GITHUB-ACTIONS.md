@@ -33,7 +33,9 @@ Dependency updates come from Dependabot (`.github/dependabot.yml`): weekly PRs f
    - otherwise: pushes the image to GHCR, using the registry build cache (`:buildcache` tags),
    - the app image additionally gets a build provenance attestation.
 3. **`deploy-staging`** - only on a push to `main`, after both `build` jobs. Runs in the GitHub environment `staging` and calls `scripts/coolify-deploy.sh` with `IMAGE_TAG=sha-<short>` of the pushed commit. Deploys never overlap (`deploy-staging` concurrency group) and are never cancelled halfway.
-4. **`deploy-test`** - only on a manual run with **Deploy to test** ticked, after both `build` jobs (#279). Runs in the GitHub environment `test` and calls `scripts/coolify-deploy.sh` with `IMAGE_TAG=sha-<short>` of the branch's commit and `COOLIFY_SET_ENVS=RESET_DB=1` (or `0` when **Reset the test database** is unticked). Deploys queue in the `deploy-test` concurrency group and are never cancelled halfway. See [COOLIFY.md](./COOLIFY.md#test-environment).
+4. **`deploy-test`** - only on a manual run with **Deploy to test** ticked, after both `build` jobs (#279). Runs in the GitHub environment `test` and calls `scripts/coolify-deploy.sh` with `IMAGE_TAG=sha-<short>` of the branch's commit and `COOLIFY_SET_ENVS=RESET_DB=1` (or `0` when **Reset the test database** is unticked). With the reset, a last step (`if: always()`) sets `RESET_DB` back to `0` through the same script (`COOLIFY_ONLY_SET_ENVS=1`: set the variables, do not deploy), so the reset is one-shot and a redeploy started in Coolify keeps the data. Deploys queue in the `deploy-test` concurrency group and are never cancelled halfway. See [COOLIFY.md](./COOLIFY.md#test-environment).
+
+Runs of the same event on the same ref share a concurrency group (`CI/CD-<event>-<ref>`): a newer pull request run cancels the older one, other runs queue. The event is part of the group, so a manual run on `main` never cancels a queued push run (and its staging deploy).
 
 #### Manual run inputs
 
@@ -72,8 +74,9 @@ Runs in the GitHub environment `production`. Two ways to start it:
 ### What it does
 
 1. picks the image tag (the input, or the release tag without its `v`),
-2. waits until both images exist in GHCR (up to 30 minutes; a release is published while CI is still building its images),
-3. runs `scripts/coolify-deploy.sh`, which
+2. for a `sha-<short>` tag, checks that the commit is on `main` (`git merge-base --is-ancestor`), and fails with an error otherwise: manual runs on any branch publish `sha-<short>` images too (for the test environment), and those must never reach production. Release versions (`1.2.3`) skip this check,
+3. waits until both images exist in GHCR (up to 30 minutes; a release is published while CI is still building its images),
+4. runs `scripts/coolify-deploy.sh`, which
    1. starts a backup of the production database in Coolify and waits for it; if it fails, nothing is deployed,
    2. sets `IMAGE_TAG` on the production compose resource,
    3. starts a Coolify deployment and waits until it finished: `migrate` runs first, `app` starts only when it succeeded and must become healthy on `/api/uptime`.

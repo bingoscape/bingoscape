@@ -68,7 +68,7 @@ deploys.
 | `SUPER_ADMIN_EMAILS`                         | staging: only the operator                                                                                                                  |
 | `NOINDEX`                                    | staging and test: `1`. Every response then sends `X-Robots-Tag: noindex, nofollow` and `/robots.txt` disallows everything                       |
 | `ALLOW_DB_RESET`                             | **test only**: `1`. Lets the migrator reset the database (see [Test environment](#test-environment)). Never set it on staging or production |
-| `RESET_DB`                                   | test only; set by the deploy script on every deploy to test (`1` or `0`)                                                                    |
+| `RESET_DB`                                   | test only; `0` at rest. A deploy to test with the reset sets it to `1` and back to `0` when it ends                                         |
 | optional                                     | `GITHUB_*`, `GOOGLE_*`, `RBAC_READ_POLICY`, `CSP_MODE`, `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY`, `OSRS_WIKI_CONTACT_EMAIL`, `OSRS_IMAGE_PROXY` |
 
 What each variable does is in the Configuration section of the
@@ -172,6 +172,8 @@ does not need read:sensitive or root.
 - **Production:** either run _Deploy to Production (Coolify)_ by hand with the
   `sha-<short>` that staging runs (or a release version), or publish a GitHub
   release: every published release that is not a pre-release deploys itself.
+  A `sha-<short>` tag must be a commit on `main` (branch images deployed to
+  test are refused); release versions are not checked.
   Release image tags carry no `v` (release `v1.2.3` deploys image `1.2.3`);
   the workflow strips it and waits until CI has published both images. The
   workflow takes a database backup, waits for it, then deploys. If the backup
@@ -212,10 +214,18 @@ never be wiped, even by a variable set by mistake:
 2. `RESET_DB=1` (the deploy script sets it on every deploy to test),
 3. the database is named `bingoscape_test`.
 
-`RESET_DB` stays on the resource after a deploy, so a redeploy started in
-Coolify repeats the last choice. Host directories (uploads, image cache) are
-not wiped by a reset; leftover files do no harm. The test database is not
-backed up.
+The reset is one-shot: when a deploy with the reset ends, successful or not,
+the _Deploy to test_ job sets `RESET_DB` back to `0`. A redeploy started any
+other way (Coolify's **Redeploy** button, a re-run of `migrate`) only runs the
+migrations and keeps the data. Auto-deploy is off on the test resource, so
+only the workflow deploys it. Host directories (uploads, image cache) are not
+wiped by a reset; leftover files do no harm. The test database is not backed
+up.
+
+**A failed migration or seed after a reset** leaves the database empty (or
+half migrated): the reset is committed before the migrations run, and the
+`migrate` log says so. Deploy again, with the reset ticked, a branch whose
+migrations work (for example `main`).
 
 **Testers** sign in with Discord. Put their emails in `SUPER_ADMIN_EMAILS` on
 the test resource for full access. The companion plugin can be pointed at
@@ -231,7 +241,8 @@ the test resource for full access. The companion plugin can be pointed at
    - **Connect to Predefined Network** on.
    - Environment variables as in the table above, with
      `NEXTAUTH_URL=https://test.bingoscape.org`, `NOINDEX=1`,
-     `ALLOW_DB_RESET=1`, `RESET_DB=1`, staging's `DISCORD_CLIENT_ID` and
+     `ALLOW_DB_RESET=1`, `RESET_DB=0` (each deploy with the reset sets it to
+     `1` and back to `0`), staging's `DISCORD_CLIENT_ID` and
      `DISCORD_CLIENT_SECRET`, new `NEXTAUTH_SECRET`, `CRON_SECRET` and
      `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY`,
      `HOST_UPLOADS_DIR=/data/bingoscape/test/uploads`,
@@ -239,6 +250,8 @@ the test resource for full access. The companion plugin can be pointed at
      `SUPER_ADMIN_EMAILS` with the testers, and `IMAGE_TAG` set to the
      `sha-<short>` staging runs for the first deploy.
    - The `unlock` scheduled task (no `rbac-reconcile`).
+   - **Auto-deploy off** (resource **Advanced** settings): only the
+     _Deploy to test_ job deploys the test slot.
 4. **Host directories:**
    `sudo install -d -o 1001 -g 1001 /data/bingoscape/test/uploads /data/bingoscape/test/osrs-image-cache`
 5. **Discord:** add `https://test.bingoscape.org/api/auth/callback/discord`
@@ -248,8 +261,9 @@ the test resource for full access. The companion plugin can be pointed at
    resource) and `COOLIFY_TOKEN` ([GitHub settings](#github-settings)).
 7. **Check it:** run _CI/CD_ on a branch with **Deploy to test** and the reset
    ticked. The `migrate` log shows `Resetting database "bingoscape_test"`,
-   then the migrations and the seed; sign in with Discord. Run it again with
-   the reset unticked: the log shows no reset and your data is still there.
+   then the migrations and the seed; sign in with Discord. `RESET_DB` on the
+   resource is `0` again. Run it again with the reset unticked: the log shows
+   no reset and your data is still there.
 
 ## Backups
 
