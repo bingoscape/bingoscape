@@ -113,4 +113,15 @@ describe("docker-compose.coolify.yml", () => {
   it("passes NOINDEX through, off unless the environment sets it", () => {
     expect(app.environment?.NOINDEX).toBe("${NOINDEX:-}")
   })
+
+  it("passes ENV_BANNER through, no banner unless the environment sets it", () => {
+    expect(app.environment?.ENV_BANNER).toBe("${ENV_BANNER:-}")
+  })
+
+  it("passes the reset guards to the migrator only, off unless the environment sets them", () => {
+    expect(migrate.environment?.ALLOW_DB_RESET).toBe("${ALLOW_DB_RESET:-}")
+    expect(migrate.environment?.RESET_DB).toBe("${RESET_DB:-}")
+    expect(app.environment?.ALLOW_DB_RESET).toBeUndefined()
+    expect(app.environment?.RESET_DB).toBeUndefined()
+  })
 })

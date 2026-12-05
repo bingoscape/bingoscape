@@ -4,28 +4,29 @@ What the workflows read from GitHub (see [GITHUB-ACTIONS.md](./GITHUB-ACTIONS.md
 
 ## Environments
 
-Both deploy jobs run in a GitHub environment (**Settings -> Environments**):
+Every deploy job runs in a GitHub environment (**Settings -> Environments**):
 
 | Environment  | Used by                                              |
 | ------------ | ---------------------------------------------------- |
 | `staging`    | the `deploy-staging` job of `ci-cd.yml`              |
 | `production` | `deploy-coolify.yml` (Deploy to Production (Coolify)) |
+| `test`       | the `deploy-test` job of `ci-cd.yml` (any branch, no required reviewers) |
 
 Store the values below in the environment, not as repository secrets, so a staging value can never reach production. Protection rules (required reviewers, deployment branches) can be added to `production`.
 
 ## Variables and secrets
 
-| Name                  | Kind     | staging | production | Value                                                             |
-| --------------------- | -------- | ------- | ---------- | ----------------------------------------------------------------- |
-| `COOLIFY_URL`         | variable | yes     | yes        | `https://coolify.bingoscape.org`                                  |
-| `COOLIFY_APP_UUID`    | variable | yes     | yes        | UUID of that environment's compose resource                       |
-| `COOLIFY_DB_UUID`     | variable |         | yes        | UUID of the production database                                   |
-| `COOLIFY_BACKUP_UUID` | variable |         | yes        | UUID of the production database's backup                          |
-| `COOLIFY_TOKEN`       | secret   | yes     | yes        | Coolify API token, **read**, **write** and **deploy** permissions |
+| Name                  | Kind     | staging | production | test | Value                                                             |
+| --------------------- | -------- | ------- | ---------- | ---- | ----------------------------------------------------------------- |
+| `COOLIFY_URL`         | variable | yes     | yes        | yes  | `https://coolify.bingoscape.org`                                  |
+| `COOLIFY_APP_UUID`    | variable | yes     | yes        | yes  | UUID of that environment's compose resource                       |
+| `COOLIFY_DB_UUID`     | variable |         | yes        |      | UUID of the production database                                   |
+| `COOLIFY_BACKUP_UUID` | variable |         | yes        |      | UUID of the production database's backup                          |
+| `COOLIFY_TOKEN`       | secret   | yes     | yes        | yes  | Coolify API token, **read**, **write** and **deploy** permissions |
 
 The token needs **read** to follow the deployment and the backup, **write** to set `IMAGE_TAG` and **deploy** to start the deployment and the backup. It does not need read:sensitive or root. Use one token per environment if you want to revoke them separately.
 
-`COOLIFY_DB_UUID` and `COOLIFY_BACKUP_UUID` make the production deploy take a backup first. Set both or neither; staging sets neither.
+`COOLIFY_DB_UUID` and `COOLIFY_BACKUP_UUID` make the production deploy take a backup first. Set both or neither; staging and test set neither.
 
 ## Provided by GitHub
 

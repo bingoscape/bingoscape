@@ -6,8 +6,11 @@
 #
 # Flow:
 #   1. optional: take a database backup now and wait until it succeeded
-#   2. set IMAGE_TAG on the Coolify resource
+#   2. set IMAGE_TAG (and any COOLIFY_SET_ENVS) on the Coolify resource
 #   3. start a deployment and wait until it finished
+# With COOLIFY_ONLY_SET_ENVS=1 it only sets COOLIFY_SET_ENVS and stops: no
+# IMAGE_TAG, no backup, no deployment (the test deploy uses it to put
+# RESET_DB back to 0 afterwards).
 # Coolify runs `migrate` before `app` (docker-compose.coolify.yml); a failed
 # migration or an unhealthy app fails the deployment, and this script fails
 # with it. Coolify has already removed the old app by then (compose resources
@@ -17,15 +20,23 @@
 #   COOLIFY_URL         required  e.g. https://coolify.bingoscape.org
 #   COOLIFY_TOKEN       required  API token with the read, write and deploy permissions
 #   COOLIFY_APP_UUID    required  UUID of the environment's compose resource
-#   IMAGE_TAG           required  sha-<short> or a release tag (never main/latest)
+#   IMAGE_TAG           required  sha-<short> or a release tag (never main/latest);
+#                                 not used with COOLIFY_ONLY_SET_ENVS=1
 #   COOLIFY_DB_UUID     optional  with COOLIFY_BACKUP_UUID: back up before deploying
 #   COOLIFY_BACKUP_UUID optional  UUID of the database's scheduled backup
 #   DEPLOY_TIMEOUT      optional  seconds, default 900
 #   BACKUP_TIMEOUT      optional  seconds, default 900
+#   COOLIFY_SET_ENVS    optional  more variables to set on the resource before
+#                                 deploying, space separated KEY=VALUE pairs
+#                                 (e.g. "RESET_DB=1" for the test environment).
+#                                 IMAGE_TAG is reserved: use IMAGE_TAG itself
+#   COOLIFY_ONLY_SET_ENVS optional 1: only set COOLIFY_SET_ENVS, do not deploy
 # =============================================================================
 set -euo pipefail
 
-: "${COOLIFY_URL:?}" "${COOLIFY_TOKEN:?}" "${COOLIFY_APP_UUID:?}" "${IMAGE_TAG:?}"
+: "${COOLIFY_URL:?}" "${COOLIFY_TOKEN:?}" "${COOLIFY_APP_UUID:?}"
+ONLY_SET_ENVS="${COOLIFY_ONLY_SET_ENVS:-0}"
+[ "$ONLY_SET_ENVS" = 1 ] || : "${IMAGE_TAG:?}"
 DEPLOY_TIMEOUT="${DEPLOY_TIMEOUT:-900}"
 BACKUP_TIMEOUT="${BACKUP_TIMEOUT:-900}"
 API="${COOLIFY_URL%/}/api/v1"
@@ -37,12 +48,26 @@ die() { log "ERROR: $*"; exit 1; }
 
 # Coolify only pulls an image it does not have, so a moving tag would keep
 # running the old image.
-if [[ ! "$IMAGE_TAG" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]]; then
-    die "Invalid IMAGE_TAG. Allowed: letters, digits, '_', '.', '-' (max 128 chars)."
+if [ "$ONLY_SET_ENVS" != 1 ]; then
+    if [[ ! "$IMAGE_TAG" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]]; then
+        die "Invalid IMAGE_TAG. Allowed: letters, digits, '_', '.', '-' (max 128 chars)."
+    fi
+    case "$IMAGE_TAG" in
+        main | latest) die "IMAGE_TAG must be immutable (sha-<short> or a release tag), not '$IMAGE_TAG'." ;;
+    esac
 fi
-case "$IMAGE_TAG" in
-    main | latest) die "IMAGE_TAG must be immutable (sha-<short> or a release tag), not '$IMAGE_TAG'." ;;
-esac
+read -r -a SET_ENVS <<< "${COOLIFY_SET_ENVS:-}"
+# ${a[@]+"${a[@]}"}: bash before 4.4 (macOS) treats an empty array as unset
+# under `set -u`.
+for pair in ${SET_ENVS[@]+"${SET_ENVS[@]}"}; do
+    [[ "$pair" =~ ^[A-Z][A-Z0-9_]*=[A-Za-z0-9_.-]*$ ]] ||
+        die "Invalid COOLIFY_SET_ENVS entry '$pair'. Allowed: KEY=VALUE, KEY in upper case, VALUE of letters, digits, '_', '.', '-'."
+    # IMAGE_TAG goes through its own check above (immutable tags only).
+    [[ "$pair" != IMAGE_TAG=* ]] || die "COOLIFY_SET_ENVS must not set IMAGE_TAG; use IMAGE_TAG."
+done
+if [ "$ONLY_SET_ENVS" = 1 ] && [ -z "${SET_ENVS[0]:-}" ]; then
+    die "COOLIFY_ONLY_SET_ENVS=1 needs COOLIFY_SET_ENVS."
+fi
 
 # The token goes to curl through a private header file, never the command line
 # (where other processes could read it).
@@ -94,15 +119,30 @@ backup_now() {
     die "The backup did not finish within ${BACKUP_TIMEOUT}s; not deploying."
 }
 
-if [ -n "${COOLIFY_DB_UUID:-}" ] || [ -n "${COOLIFY_BACKUP_UUID:-}" ]; then
+if [ "$ONLY_SET_ENVS" != 1 ] && { [ -n "${COOLIFY_DB_UUID:-}" ] || [ -n "${COOLIFY_BACKUP_UUID:-}" ]; }; then
     : "${COOLIFY_DB_UUID:?set both COOLIFY_DB_UUID and COOLIFY_BACKUP_UUID}" "${COOLIFY_BACKUP_UUID:?set both COOLIFY_DB_UUID and COOLIFY_BACKUP_UUID}"
     backup_now
 fi
 
-log "Setting IMAGE_TAG=$IMAGE_TAG"
-api PATCH "/applications/$COOLIFY_APP_UUID/envs" \
-    "$(jq -cn --arg v "$IMAGE_TAG" '{key: "IMAGE_TAG", value: $v}')" > /dev/null ||
-    die "Could not set IMAGE_TAG"
+set_env() {
+    log "Setting $1=$2"
+    api PATCH "/applications/$COOLIFY_APP_UUID/envs" \
+        "$(jq -cn --arg k "$1" --arg v "$2" '{key: $k, value: $v}')" > /dev/null ||
+        die "Could not set $1"
+}
+
+if [ "$ONLY_SET_ENVS" = 1 ]; then
+    for pair in ${SET_ENVS[@]+"${SET_ENVS[@]}"}; do
+        set_env "${pair%%=*}" "${pair#*=}"
+    done
+    log "Variables set; not deploying (COOLIFY_ONLY_SET_ENVS=1)"
+    exit 0
+fi
+
+set_env IMAGE_TAG "$IMAGE_TAG"
+for pair in ${SET_ENVS[@]+"${SET_ENVS[@]}"}; do
+    set_env "${pair%%=*}" "${pair#*=}"
+done
 
 log "Starting the deployment"
 deployment="$(api POST "/deploy?uuid=$COOLIFY_APP_UUID" | jq -r '.deployments[0].deployment_uuid // empty')" ||

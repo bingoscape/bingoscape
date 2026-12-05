@@ -1,7 +1,7 @@
 # =============================================================================
 # Bingoscape on Coolify (#270)
 # =============================================================================
-# One file for both environments (production and staging). Each environment is
+# One file for every environment (production, staging and test). Each environment is
 # its own Coolify "Docker Compose" resource that reads this file from git;
 # Coolify builds nothing, it pulls the images CI published to GHCR.
 #
@@ -12,7 +12,10 @@
 #   (sha-<short> or a release), never `main`: Coolify only pulls an image it
 #   does not have yet, so a moving tag would keep the old image.
 # - `migrate` runs the migrations and exits; `app` only starts once it exited
-#   successfully. Coolify removes the old containers before it starts these
+#   successfully. On the test environment only, it first resets the database
+#   when ALLOW_DB_RESET=1 (set on that resource), RESET_DB=1 (set by the
+#   deploy-test job for one deploy) and the database is named bingoscape_test; it then seeds
+#   it. Never set ALLOW_DB_RESET on staging or production. Coolify removes the old containers before it starts these
 #   (compose resources get no rolling update), so a deploy has a short
 #   downtime and a failed migration leaves the site down until the previous
 #   tag is deployed again.
@@ -27,6 +30,8 @@ services:
     image: ghcr.io/bingoscape/bingoscape-migrator:${IMAGE_TAG:?}
     environment:
       DATABASE_URL: ${DATABASE_URL:?}
+      ALLOW_DB_RESET: ${ALLOW_DB_RESET:-}
+      RESET_DB: ${RESET_DB:-}
     # One-shot: never restarted, and its exit is not an unhealthy resource.
     restart: "no"
     exclude_from_hc: true
@@ -71,8 +76,11 @@ services:
       OSRS_WIKI_CONTACT_EMAIL: ${OSRS_WIKI_CONTACT_EMAIL:-}
       OSRS_IMAGE_PROXY: ${OSRS_IMAGE_PROXY:-}
       OSRS_IMAGE_CACHE_DIR: /app/data/osrs-images
-      # Staging only: 1 keeps search engines out (X-Robots-Tag, robots.txt)
+      # Staging and test: 1 keeps search engines out (X-Robots-Tag, robots.txt)
       NOINDEX: ${NOINDEX:-}
+      # Test and staging only: the banner label (TEST, STAGING), shown with
+      # the image's branch and commit. Unset on production: no banner.
+      ENV_BANNER: ${ENV_BANNER:-}
 
       SKIP_ENV_VALIDATION: "1"
     volumes:

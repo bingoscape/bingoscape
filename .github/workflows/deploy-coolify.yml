@@ -31,10 +31,12 @@ jobs:
     environment: production
 
     steps:
+      # Full history: the sha check below needs main's history.
       - name: Checkout repository
         uses: actions/checkout@v7
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       # Release images carry no "v" (docker/metadata-action semver).
       - name: Pick the image tag
@@ -43,6 +45,30 @@ jobs:
           INPUT_TAG: ${{ inputs.image_tag }}
           RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: echo "image_tag=${INPUT_TAG:-${RELEASE_TAG#v}}" >> "$GITHUB_OUTPUT"
+
+      # Manual runs on any branch publish sha-<short> images too (and deploy
+      # them to test), so a sha tag must name a commit that is on main.
+      # Release versions (1.2.3) come from release tags and skip this check.
+      - name: Check that a sha image is a commit on main
+        env:
+          IMAGE_TAG: ${{ steps.tag.outputs.image_tag }}
+        run: |
+          set -euo pipefail
+          case "$IMAGE_TAG" in
+            sha-*) ;;
+            *) echo "$IMAGE_TAG is not a sha tag; no main check"; exit 0 ;;
+          esac
+          short="${IMAGE_TAG#sha-}"
+          if [[ ! "$short" =~ ^[0-9a-f]{7,40}$ ]] ||
+            ! commit="$(git rev-parse --verify --quiet "${short}^{commit}")"; then
+            echo "::error::$IMAGE_TAG does not name a commit of this repository."
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$commit" origin/main; then
+            echo "::error::$IMAGE_TAG ($commit) is not on main. Production only deploys commits that are on main (merged and deployed to staging) or release versions."
+            exit 1
+          fi
+          echo "$IMAGE_TAG ($commit) is on main"
 
       # A release is published while CI/CD is still building its images.
       - name: Wait until both images are published

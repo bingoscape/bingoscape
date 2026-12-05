@@ -38,10 +38,18 @@ COPY package.json ./package.json
 COPY drizzle ./drizzle
 COPY drizzle.config.prod.js ./drizzle.config.js
 COPY src/server/db ./src/server/db
+COPY scripts/prepare-database.ts scripts/seed-test-database.ts ./scripts/
+
+# The prepare-database command (#279): resets the test environment's database
+# when its guards allow it, runs the migrations, and seeds after a reset.
+# Without the reset variables it only migrates, like `drizzle-kit migrate`.
+RUN node_modules/.bin/esbuild scripts/prepare-database.ts --bundle \
+    --platform=node --format=esm --packages=external --log-level=warning \
+    --outfile=prepare-database.mjs
 
 USER node
 
-CMD ["node_modules/.bin/drizzle-kit", "migrate"]
+CMD ["node", "prepare-database.mjs"]
 
 # Production image: only the traced standalone output
 FROM base AS runner
@@ -76,4 +84,11 @@ ENV PORT=3000
 # server.js is created by next build from the standalone output
 # https://nextjs.org/docs/pages/api-reference/config/next-config-js/output
 ENV HOSTNAME="0.0.0.0"
+
+# The build this image was made from, shown by the environment banner where
+# ENV_BANNER is set (#282). Last, so a new commit only rebuilds this layer.
+ARG GIT_REF=""
+ARG GIT_SHA=""
+ENV GIT_REF=$GIT_REF GIT_SHA=$GIT_SHA
+
 CMD ["node", "server.js"]

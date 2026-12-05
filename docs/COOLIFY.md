@@ -1,22 +1,22 @@
 # Coolify setup
 
-How production and staging run on Coolify (#270): the resources, their
+How production, staging and test run on Coolify (#270, #279): the resources, their
 settings, deploys, backups and restores. CI and the GitHub workflows are in
 [GITHUB-ACTIONS.md](./GITHUB-ACTIONS.md).
 
 ## Overview
 
-|           | Production                                                | Staging                                     |
-| --------- | --------------------------------------------------------- | ------------------------------------------- |
-| Domain    | `https://bingoscape.org` (www redirects)                  | `https://staging.bingoscape.org`            |
-| Deploy    | _Deploy to Production (Coolify)_: by hand or on a release | automatic: CI after every push to `main`    |
-| Image tag | `sha-<short>` or a release version, e.g. `1.2.3`          | `sha-<short>` of the pushed commit          |
-| Database  | Coolify PostgreSQL 18, backups to R2                      | Coolify PostgreSQL 18, kept across deploys  |
-| Access    | public                                                    | public, not indexed (`NOINDEX=1`)           |
-| Secrets   | own                                                       | own Discord app, own secrets                |
-| Host data | `/data/bingoscape/prod/...`                               | `/data/bingoscape/staging/...`              |
+|           | Production                                                | Staging                                    | Test                                                         |
+| --------- | --------------------------------------------------------- | ------------------------------------------ | ------------------------------------------------------------ |
+| Domain    | `https://bingoscape.org` (www redirects)                  | `https://staging.bingoscape.org`           | `https://test.bingoscape.org`                                |
+| Deploy    | _Deploy to Production (Coolify)_: by hand or on a release | automatic: CI after every push to `main`   | by hand: _CI/CD_ on a branch with **Deploy to test** ticked  |
+| Image tag | `sha-<short>` or a release version, e.g. `1.2.3`          | `sha-<short>` of the pushed commit         | `sha-<short>` of the branch's commit                         |
+| Database  | Coolify PostgreSQL 18, backups to R2                      | Coolify PostgreSQL 18, kept across deploys | Coolify PostgreSQL 18 `bingoscape_test`, reset by default    |
+| Access    | public                                                    | public, not indexed (`NOINDEX=1`)          | public, not indexed (`NOINDEX=1`)                            |
+| Secrets   | own                                                       | own Discord app, own secrets               | staging's Discord app (own redirect URL), own secrets        |
+| Host data | `/data/bingoscape/prod/...`                               | `/data/bingoscape/staging/...`             | `/data/bingoscape/test/...`                                  |
 
-Both environments are a Coolify **Docker Compose** resource reading
+Every environment is a Coolify **Docker Compose** resource reading
 `docker-compose.coolify.yml` from this repository. Coolify builds nothing: CI
 publishes the images to GHCR (public, so no registry login) and Coolify pulls
 the tag in `IMAGE_TAG`. A deploy runs `migrate` first; `app` only starts when
@@ -66,11 +66,14 @@ deploys.
 | `HOST_UPLOADS_DIR`                           | `/data/bingoscape/<env>/uploads`                                                                                                            |
 | `HOST_OSRS_IMAGE_CACHE_DIR`                  | `/data/bingoscape/<env>/osrs-image-cache`                                                                                                   |
 | `SUPER_ADMIN_EMAILS`                         | staging: only the operator                                                                                                                  |
-| `NOINDEX`                                    | staging only: `1`. Every response then sends `X-Robots-Tag: noindex, nofollow` and `/robots.txt` disallows everything                       |
+| `NOINDEX`                                    | staging and test: `1`. Every response then sends `X-Robots-Tag: noindex, nofollow` and `/robots.txt` disallows everything                       |
+| `ENV_BANNER`                                 | test: `TEST`, staging: `STAGING`, production: unset. Shows a banner with the label, branch and commit (`GIT_REF`, `GIT_SHA`, baked into the image by CI) |
+| `ALLOW_DB_RESET`                             | **test only**: `1`. Lets the migrator reset the database (see [Test environment](#test-environment)). Never set it on staging or production |
+| `RESET_DB`                                   | test only; `0` at rest. A deploy to test with the reset sets it to `1` and back to `0` when it ends                                         |
 | optional                                     | `GITHUB_*`, `GOOGLE_*`, `RBAC_READ_POLICY`, `CSP_MODE`, `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY`, `OSRS_WIKI_CONTACT_EMAIL`, `OSRS_IMAGE_PROXY` |
 
 What each variable does is in the Configuration section of the
-[README](../README.md#configuration). `NOINDEX`, `CSP_MODE`,
+[README](../README.md#configuration). `NOINDEX`, `ENV_BANNER`, `CSP_MODE`,
 `RBAC_READ_POLICY` and `OSRS_IMAGE_PROXY` are read at runtime: change them in
 Coolify and restart the resource, no new image needed. Set
 `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY` (`openssl rand -base64 32`), or open
@@ -87,7 +90,7 @@ registered with the provider.
 
 | Task           | Schedule    | Environments | Command                                                                                                         |
 | -------------- | ----------- | ------------ | --------------------------------------------------------------------------------------------------------------- |
-| unlock         | `* * * * *` | both         | `sh -c 'wget -qO- --header "Authorization: Bearer $CRON_SECRET" http://127.0.0.1:3000/api/cron/unlock'`         |
+| unlock         | `* * * * *` | all          | `sh -c 'wget -qO- --header "Authorization: Bearer $CRON_SECRET" http://127.0.0.1:3000/api/cron/unlock'`         |
 | rbac-reconcile | `0 4 * * *` | production   | `sh -c 'wget -qO- --header "Authorization: Bearer $CRON_SECRET" http://127.0.0.1:3000/api/cron/rbac-reconcile'` |
 
 The reconcile route answers non-2xx on findings, so the task fails and Coolify
@@ -148,16 +151,16 @@ set the real tag again and redeploy.
 
 ## GitHub settings
 
-The workflows read these from the `staging` and `production` environments
-(Settings > Environments):
+The workflows read these from the `staging`, `production` and `test`
+environments (Settings > Environments):
 
-| Name                  | Kind     | staging | production | Value                                                             |
-| --------------------- | -------- | ------- | ---------- | ----------------------------------------------------------------- |
-| `COOLIFY_URL`         | variable | yes     | yes        | `https://coolify.bingoscape.org`                                  |
-| `COOLIFY_APP_UUID`    | variable | yes     | yes        | UUID of that environment's compose resource                       |
-| `COOLIFY_DB_UUID`     | variable |         | yes        | UUID of the production database                                   |
-| `COOLIFY_BACKUP_UUID` | variable |         | yes        | UUID of the production database's backup                          |
-| `COOLIFY_TOKEN`       | secret   | yes     | yes        | Coolify API token, **read**, **write** and **deploy** permissions |
+| Name                  | Kind     | staging | production | test | Value                                                             |
+| --------------------- | -------- | ------- | ---------- | ---- | ----------------------------------------------------------------- |
+| `COOLIFY_URL`         | variable | yes     | yes        | yes  | `https://coolify.bingoscape.org`                                  |
+| `COOLIFY_APP_UUID`    | variable | yes     | yes        | yes  | UUID of that environment's compose resource                       |
+| `COOLIFY_DB_UUID`     | variable |         | yes        |      | UUID of the production database                                   |
+| `COOLIFY_BACKUP_UUID` | variable |         | yes        |      | UUID of the production database's backup                          |
+| `COOLIFY_TOKEN`       | secret   | yes     | yes        | yes  | Coolify API token, **read**, **write** and **deploy** permissions |
 
 The token needs **read** to follow the deployment and the backup, **write**
 to set `IMAGE_TAG` and **deploy** to start the deployment and the backup. It
@@ -170,6 +173,8 @@ does not need read:sensitive or root.
 - **Production:** either run _Deploy to Production (Coolify)_ by hand with the
   `sha-<short>` that staging runs (or a release version), or publish a GitHub
   release: every published release that is not a pre-release deploys itself.
+  A `sha-<short>` tag must be a commit on `main` (branch images deployed to
+  test are refused); release versions are not checked.
   Release image tags carry no `v` (release `v1.2.3` deploys image `1.2.3`);
   the workflow strips it and waits until CI has published both images. The
   workflow takes a database backup, waits for it, then deploys. If the backup
@@ -179,8 +184,97 @@ does not need read:sensitive or root.
   in Coolify's deployment history and in the workflow's run history).
   Migrations are not reverted, so they must stay compatible with the previous
   app version: add first, remove in a later release.
+- **Test:** see [Test environment](#test-environment).
 - **Logs:** Coolify shows the logs of the deployment and of each container
   (`migrate` shows the migrator output).
+
+## Test environment
+
+`test.bingoscape.org` is one shared slot for trying a feature branch on a
+real server (#279). Only one branch runs there at a time: the last deploy
+wins.
+
+**Deploy a branch:** **Actions -> CI/CD -> Run workflow**, pick the branch,
+tick **Deploy to test**. The branch runs the usual checks and image build,
+then the _Deploy to test_ job deploys its `sha-<short>`. Only branches of this
+repository can be deployed (a manual run needs write access); deploys queue
+behind each other. The repository's **Deployments** page (environment `test`)
+shows which branch and commit was deployed last, and the banner at the top of
+every page (`ENV_BANNER=TEST`) shows the branch and commit running now.
+
+**Database:** **Reset the test database** is ticked by default. The migrator
+then drops the `public` and `drizzle` schemas, runs every migration and seeds
+the database. Untick it to keep the data of an earlier deploy of the same
+branch. Switching to a branch with a different migration history without a
+reset fails the migration or leaves the schema out of step with the code:
+deploy again with the reset ticked.
+
+The migrator resets only when all three hold, so production and staging can
+never be wiped, even by a variable set by mistake:
+
+1. `ALLOW_DB_RESET=1` on the resource (only the test resource sets it),
+2. `RESET_DB=1` (the deploy script sets it on every deploy to test),
+3. the database is named `bingoscape_test`.
+
+The reset is one-shot: when a deploy with the reset ends, successful or not,
+the _Deploy to test_ job sets `RESET_DB` back to `0`. A redeploy started any
+other way (Coolify's **Redeploy** button, a re-run of `migrate`) only runs the
+migrations and keeps the data. Auto-deploy is off on the test resource, so
+only the workflow deploys it. Host directories (uploads, image cache) are not
+wiped by a reset; leftover files do no harm. The test database is not backed
+up.
+
+**A failed migration or seed after a reset** leaves the database empty (or
+half migrated): the reset is committed before the migrations run, and the
+`migrate` log says so. Deploy again, with the reset ticked, a branch whose
+migrations work (for example `main`).
+
+**Seed:** after a reset the database holds a _Seed Clan_ and a public _Seed
+Event_ of it (started yesterday, ends in 30 days) with a visible 5x5 _Seed
+Board_ (codephrase `seed`) and two Teams of two Players each. The owner and
+the Players are placeholders with no email, password or linked account, so
+nobody can sign in as them (`scripts/seed-test-database.ts`).
+
+**Testers** sign in with Discord. Put their emails in `SUPER_ADMIN_EMAILS` on
+the test resource for full access. The companion plugin can be pointed at
+`https://test.bingoscape.org` with its API base URL setting.
+
+### One-time setup checklist
+
+1. **DNS:** an `A` record for `test.bingoscape.org` pointing at the server.
+2. **Database:** a Coolify PostgreSQL 18 resource with the database name
+   `bingoscape_test`. No scheduled backup.
+3. **Compose resource** from this repository, `docker-compose.coolify.yml`:
+   - Domain of the `app` service: `https://test.bingoscape.org:3000`.
+   - **Connect to Predefined Network** on.
+   - Environment variables as in the table above, with
+     `NEXTAUTH_URL=https://test.bingoscape.org`, `NOINDEX=1`, `ENV_BANNER=TEST`,
+     `ALLOW_DB_RESET=1`, `RESET_DB=0` (each deploy with the reset sets it to
+     `1` and back to `0`), staging's `DISCORD_CLIENT_ID` and
+     `DISCORD_CLIENT_SECRET`, new `NEXTAUTH_SECRET`, `CRON_SECRET` and
+     `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY`,
+     `HOST_UPLOADS_DIR=/data/bingoscape/test/uploads`,
+     `HOST_OSRS_IMAGE_CACHE_DIR=/data/bingoscape/test/osrs-image-cache`,
+     `SUPER_ADMIN_EMAILS` with the testers, and `IMAGE_TAG` set to the
+     `sha-<short>` staging runs for the first deploy.
+   - The `unlock` scheduled task (no `rbac-reconcile`).
+   - **Auto-deploy off** (resource **Advanced** settings): only the
+     _Deploy to test_ job deploys the test slot.
+4. **Host directories:**
+   `sudo install -d -o 1001 -g 1001 /data/bingoscape/test/uploads /data/bingoscape/test/osrs-image-cache`
+5. **Discord:** add `https://test.bingoscape.org/api/auth/callback/discord`
+   to the redirect URLs of staging's Discord application.
+6. **GitHub:** create the environment `test` (any branch may deploy, no
+   required reviewers) with `COOLIFY_URL`, `COOLIFY_APP_UUID` (the test
+   resource) and `COOLIFY_TOKEN` ([GitHub settings](#github-settings)).
+7. **Staging:** set `ENV_BANNER=STAGING` on the staging resource and restart
+   it. Never set `ENV_BANNER` on production.
+8. **Check it:** run _CI/CD_ on a branch with **Deploy to test** and the reset
+   ticked. The `migrate` log shows `Resetting database "bingoscape_test"`,
+   then the migrations and the seed; sign in with Discord. `RESET_DB` on the
+   resource is `0` again. Run it again with the reset unticked: the log shows
+   no reset and your data is still there.
+   The banner at the top of every page shows `TEST · <branch> @ <commit>`.
 
 ## Backups
 
