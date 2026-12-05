@@ -78,6 +78,9 @@ services:
       OSRS_IMAGE_CACHE_DIR: /app/data/osrs-images
       # Staging and test: 1 keeps search engines out (X-Robots-Tag, robots.txt)
       NOINDEX: ${NOINDEX:-}
+      # Test and staging only: the banner label (TEST, STAGING), shown with
+      # the image's branch and commit. Unset on production: no banner.
+      ENV_BANNER: ${ENV_BANNER:-}
 
       SKIP_ENV_VALIDATION: "1"
     volumes:
