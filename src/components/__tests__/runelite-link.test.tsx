@@ -4,7 +4,9 @@ import {
   approveDeviceLink,
   denyDeviceLink,
   deviceLinkStatus,
+  linkGameAccount,
   revokeDevice,
+  unlinkGameAccount,
 } from "@/app/actions/runelite-link"
 import {
   DeviceCodeForm,
@@ -18,7 +20,9 @@ jest.mock("@/app/actions/runelite-link", () => ({
   approveDeviceLink: jest.fn(),
   denyDeviceLink: jest.fn(),
   deviceLinkStatus: jest.fn(),
+  linkGameAccount: jest.fn(),
   revokeDevice: jest.fn(),
+  unlinkGameAccount: jest.fn(),
 }))
 jest.mock("@/hooks/use-toast", () => ({ toast: jest.fn() }))
 jest.mock("next/navigation", () => ({
@@ -29,6 +33,8 @@ const approve = approveDeviceLink as jest.Mock
 const deny = denyDeviceLink as jest.Mock
 const status = deviceLinkStatus as jest.Mock
 const revoke = revokeDevice as jest.Mock
+const linkAccount = linkGameAccount as jest.Mock
+const unlinkAccount = unlinkGameAccount as jest.Mock
 
 const link = {
   userCode: "K7Q-4MX",
@@ -148,30 +154,58 @@ describe("LinkedDevicesList", () => {
 })
 
 describe("GameAccountsList", () => {
+  const seen = new Date("2026-12-01T10:00:00Z").toISOString()
+  const main = { accountHash: "1", lastRsn: "Main Acc", linked: true, claimed: false, lastSeenAt: seen }
+  const alt = { accountHash: "2", lastRsn: "Alt Acc", linked: false, claimed: false, lastSeenAt: seen }
+  const borrowed = {
+    accountHash: "3",
+    lastRsn: "Friend Acc",
+    linked: false,
+    claimed: true,
+    lastSeenAt: seen,
+  }
+
   it("lists the game accounts with their last name and whether they are linked", () => {
-    render(
-      <GameAccountsList
-        accounts={[
-          {
-            accountHash: "1",
-            lastRsn: "Main Acc",
-            linked: true,
-            lastSeenAt: new Date("2026-12-01T10:00:00Z").toISOString(),
-          },
-          {
-            accountHash: "2",
-            lastRsn: "Alt Acc",
-            linked: false,
-            lastSeenAt: new Date("2026-12-01T10:00:00Z").toISOString(),
-          },
-        ]}
-      />
-    )
+    render(<GameAccountsList accounts={[main, alt]} />)
 
     expect(screen.getByText("Main Acc")).toBeInTheDocument()
     expect(screen.getByText("Alt Acc")).toBeInTheDocument()
     expect(screen.getByText("Linked")).toBeInTheDocument()
     expect(screen.getByText(/not linked/i)).toBeInTheDocument()
+  })
+
+  it("links an account that is not linked", async () => {
+    linkAccount.mockResolvedValue({ success: true })
+    render(<GameAccountsList accounts={[alt]} />)
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /link alt acc/i }))
+    })
+
+    expect(linkAccount).toHaveBeenCalledWith({ accountHash: "2" })
+  })
+
+  it("unlinks a linked account after confirming", async () => {
+    unlinkAccount.mockResolvedValue({ success: true })
+    render(<GameAccountsList accounts={[main]} />)
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /unlink main acc/i }))
+    })
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /^unlink$/i }))
+    })
+
+    await waitFor(() => expect(unlinkAccount).toHaveBeenCalledWith({ accountHash: "1" }))
+  })
+
+  it("shows an account another player linked as claimed, with how to get it released", () => {
+    render(<GameAccountsList accounts={[borrowed]} />)
+
+    expect(screen.getByText("Claimed")).toBeInTheDocument()
+    expect(screen.getByText(/linked to another player/i)).toBeInTheDocument()
+    expect(screen.getByText(/site administrator/i)).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /link friend acc/i })).not.toBeInTheDocument()
   })
 
   it("renders nothing before the plugin reported an account", () => {

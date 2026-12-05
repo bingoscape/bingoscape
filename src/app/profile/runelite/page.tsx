@@ -140,6 +140,7 @@ export default async function RuneLitePage({ searchParams }: RuneLitePageProps) 
           accountHash: a.accountHash,
           lastRsn: a.lastRsn,
           linked: a.linked,
+          claimed: a.claimed,
           lastSeenAt: a.lastSeenAt.toISOString(),
         }))}
       />

@@ -16,7 +16,9 @@ import {
   approveDeviceLink,
   denyDeviceLink,
   deviceLinkStatus,
+  linkGameAccount,
   revokeDevice,
+  unlinkGameAccount,
 } from "@/app/actions/runelite-link"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import {
@@ -402,15 +404,43 @@ export interface GameAccountView {
   accountHash: string
   lastRsn: string | null
   linked: boolean
+  /** Linked to another player, so this player cannot link it. */
+  claimed: boolean
   lastSeenAt: string
 }
 
 /**
- * The game accounts the plugin reported for this user. Drops from a linked
- * account can be auto-approved; once one is linked, drops from accounts that
- * are not linked wait for a reviewer.
+ * The game accounts the plugin reported for this user, each with a link or
+ * unlink button. Drops from a linked account can be auto-approved; drops from
+ * accounts that are not linked wait for a reviewer.
  */
 export function GameAccountsList({ accounts }: { accounts: GameAccountView[] }) {
+  const router = useRouter()
+  const [pendingHash, setPendingHash] = useState<string | null>(null)
+
+  async function change(account: GameAccountView, link: boolean) {
+    const name = account.lastRsn ?? "The account"
+    setPendingHash(account.accountHash)
+    const action = link ? linkGameAccount : unlinkGameAccount
+    const result = await action({ accountHash: account.accountHash })
+    setPendingHash(null)
+    if (result.success) {
+      toast({
+        title: link ? "Linked" : "Unlinked",
+        description: link
+          ? `Drops from ${name} can now be approved automatically.`
+          : `Drops from ${name} now wait for a reviewer.`,
+      })
+      router.refresh()
+    } else {
+      toast({
+        title: link ? "Could not link" : "Could not unlink",
+        description: result.error,
+        variant: "destructive",
+      })
+    }
+  }
+
   if (accounts.length === 0) return null
   return (
     <Card>
@@ -419,30 +449,90 @@ export function GameAccountsList({ accounts }: { accounts: GameAccountView[] }) 
         <CardDescription>
           Accounts you played with the plugin. Drops from linked accounts can be
           approved automatically; drops from other accounts wait for a reviewer.
-          Play an account on a linked RuneLite to link it.
+          Link only accounts that are yours.
         </CardDescription>
       </CardHeader>
       <CardContent>
         <ul className="divide-y">
-          {accounts.map((account) => (
-            <li
-              key={account.accountHash}
-              className="flex flex-wrap items-center justify-between gap-2 py-3"
-            >
-              <div>
-                <div className="font-medium">{account.lastRsn ?? "Unknown name"}</div>
-                <p className="text-muted-foreground text-xs">
-                  Last seen{" "}
-                  {formatDistanceToNow(new Date(account.lastSeenAt), {
-                    addSuffix: true,
-                  })}
-                </p>
-              </div>
-              <Badge variant={account.linked ? "secondary" : "outline"}>
-                {account.linked ? "Linked" : "Not linked"}
-              </Badge>
-            </li>
-          ))}
+          {accounts.map((account) => {
+            const name = account.lastRsn ?? "Unknown name"
+            const busy = pendingHash === account.accountHash
+            return (
+              <li
+                key={account.accountHash}
+                className="flex flex-wrap items-center justify-between gap-2 py-3"
+              >
+                <div>
+                  <div className="font-medium">{name}</div>
+                  <p className="text-muted-foreground text-xs">
+                    Last seen{" "}
+                    {formatDistanceToNow(new Date(account.lastSeenAt), {
+                      addSuffix: true,
+                    })}
+                  </p>
+                  {account.claimed ? (
+                    <p className="text-muted-foreground text-xs">
+                      This account is linked to another player, so its drops
+                      wait for a reviewer. Ask them to unlink it, or contact a
+                      site administrator if it is yours.
+                    </p>
+                  ) : null}
+                </div>
+                <div className="flex items-center gap-2">
+                  <Badge variant={account.linked ? "secondary" : "outline"}>
+                    {account.linked
+                      ? "Linked"
+                      : account.claimed
+                        ? "Claimed"
+                        : "Not linked"}
+                  </Badge>
+                  {account.linked ? (
+                    <AlertDialog>
+                      <AlertDialogTrigger asChild>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={busy}
+                          aria-label={`Unlink ${name}`}
+                        >
+                          Unlink…
+                        </Button>
+                      </AlertDialogTrigger>
+                      <AlertDialogContent>
+                        <AlertDialogHeader>
+                          <AlertDialogTitle>Unlink {name}?</AlertDialogTitle>
+                          <AlertDialogDescription>
+                            Its next drops wait for a reviewer. Drops already
+                            submitted stay as they are.
+                          </AlertDialogDescription>
+                        </AlertDialogHeader>
+                        <AlertDialogFooter>
+                          <AlertDialogCancel>Cancel</AlertDialogCancel>
+                          <Button
+                            variant="destructive"
+                            onClick={() => change(account, false)}
+                          >
+                            Unlink
+                          </Button>
+                        </AlertDialogFooter>
+                      </AlertDialogContent>
+                    </AlertDialog>
+                  ) : account.claimed ? null : (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={busy}
+                      aria-label={`Link ${name}`}
+                      onClick={() => change(account, true)}
+                    >
+                      {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                      Link
+                    </Button>
+                  )}
+                </div>
+              </li>
+            )
+          })}
         </ul>
       </CardContent>
     </Card>
