@@ -187,6 +187,24 @@ describe("prepareDatabase", () => {
     )
     expect(leftovers).toHaveLength(0)
   })
+
+  it("says how to recover when the seed fails after a reset", async () => {
+    const warnings: string[] = []
+    await expect(
+      prepareDatabase({
+        databaseUrl: testUrl,
+        env: RESET,
+        logger: { info: () => undefined, warn: (m) => warnings.push(m) },
+        seed: async () => {
+          throw new Error("seed broke")
+        },
+      })
+    ).rejects.toThrow("seed broke")
+    expect(warnings.join("\n")).toContain("deploying again, with the reset ticked")
+
+    // Leave a seeded database behind, as the other tests found it.
+    expect(await run(testUrl, RESET)).toEqual({ reset: true })
+  })
 })
 
 describe("the test environment seed", () => {

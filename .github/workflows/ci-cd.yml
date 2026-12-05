@@ -24,8 +24,10 @@ on:
         type: boolean
         default: true
 
+# The event is part of the group, so a manual run on main never cancels or
+# queues out a push run on main (and its staging deploy).
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -224,3 +226,14 @@ jobs:
         run: |
           echo "Deploying ${GITHUB_REF_NAME} (sha-${SHA::7}) to test, RESET_DB=${RESET_DB}"
           IMAGE_TAG="sha-${SHA::7}" COOLIFY_SET_ENVS="RESET_DB=${RESET_DB}" scripts/coolify-deploy.sh
+
+      # The reset is one-shot: put RESET_DB back to 0, whether the deploy
+      # succeeded or not, so a redeploy started any other way (Coolify's
+      # Redeploy button, a re-run of migrate) keeps the data.
+      - name: Turn the database reset off again
+        if: always() && inputs.reset_db
+        env:
+          COOLIFY_URL: ${{ vars.COOLIFY_URL }}
+          COOLIFY_APP_UUID: ${{ vars.COOLIFY_APP_UUID }}
+          COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}
+        run: COOLIFY_ONLY_SET_ENVS=1 COOLIFY_SET_ENVS="RESET_DB=0" scripts/coolify-deploy.sh
