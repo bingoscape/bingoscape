@@ -11,7 +11,11 @@ import { eq } from "drizzle-orm"
 import { POST as autoSubmitTile } from "@/app/api/runelite/tiles/[tileId]/auto-submissions/route"
 import { POST as postCode } from "@/app/api/runelite/v1/device/code/route"
 import { POST as postToken } from "@/app/api/runelite/v1/device/token/route"
-import { approveDeviceLink } from "@/app/actions/runelite-link"
+import {
+  approveDeviceLink,
+  linkGameAccount,
+  unlinkGameAccount,
+} from "@/app/actions/runelite-link"
 import { createApiKeyForUser } from "@/server/api-keys"
 import { getServerAuthSession } from "@/server/auth"
 import { db } from "@/server/db"
@@ -198,7 +202,9 @@ describe("linking game accounts", () => {
       autoMatchReason: "account_of_other_user",
     })
     expect((await storedSubmission(result.submissionId)).accountLinkStatus).toBe("other_user")
-    expect(await listPluginAccountsForUser(fx.memberAId)).toEqual([])
+    expect(await listPluginAccountsForUser(fx.memberAId)).toEqual([
+      expect.objectContaining({ accountHash: MAIN_HASH, linked: false, claimed: true }),
+    ])
   })
 })
 
@@ -266,3 +272,64 @@ describe("following RSN changes", () => {
   })
 })
 
+
+describe("linking and unlinking on the RuneLite page", () => {
+  it("links a seen account, after which its drops are approved", async () => {
+    await setProfileRsn(fx.memberAId, "Main Acc")
+    const token = await linkDevice(fx.memberAId, { rsn: "Main Acc", accountHash: MAIN_HASH })
+    await autoSubmit(token, { accountName: "Alt Acc", accountHash: ALT_HASH })
+
+    expect(await linkGameAccount({ accountHash: ALT_HASH })).toEqual({ success: true })
+
+    expect(await listPluginAccountsForUser(fx.memberAId)).toContainEqual(
+      expect.objectContaining({ accountHash: ALT_HASH, linked: true })
+    )
+    const result = await autoSubmit(token, { accountName: "Alt Acc", accountHash: ALT_HASH })
+    expect(result).toMatchObject({ autoApproved: true, autoMatchReason: null })
+  })
+
+  it("sends the next drop of an unlinked account to review and keeps past ones", async () => {
+    await setProfileRsn(fx.memberAId, "Main Acc")
+    const token = await linkDevice(fx.memberAId, { rsn: "Main Acc", accountHash: MAIN_HASH })
+    const before = await autoSubmit(token, { accountName: "Main Acc", accountHash: MAIN_HASH })
+    expect(before.autoApproved).toBe(true)
+
+    expect(await unlinkGameAccount({ accountHash: MAIN_HASH })).toEqual({ success: true })
+
+    expect(await listPluginAccountsForUser(fx.memberAId)).toEqual([
+      expect.objectContaining({ accountHash: MAIN_HASH, linked: false }),
+    ])
+    // Still the profile RSN, but the user said not to trust this account.
+    const after = await autoSubmit(token, { accountName: "Main Acc", accountHash: MAIN_HASH })
+    expect(after).toMatchObject({ autoApproved: false, autoMatchReason: "account_not_linked" })
+    expect((await storedSubmission(before.submissionId)).status).toBe("approved")
+  })
+
+  it("refuses to link an account another Player linked, and shows it as claimed", async () => {
+    await linkDevice(fx.memberBId, { rsn: "Their Acc", accountHash: MAIN_HASH })
+    const token = await linkDevice(fx.memberAId)
+    await autoSubmit(token, { accountName: "Their Acc", accountHash: MAIN_HASH })
+
+    const result = await linkGameAccount({ accountHash: MAIN_HASH })
+
+    expect(result.success).toBe(false)
+    expect(result.error).toMatch(/linked to another player/i)
+    expect(await listPluginAccountsForUser(fx.memberAId)).toEqual([
+      expect.objectContaining({ accountHash: MAIN_HASH, linked: false, claimed: true }),
+    ])
+  })
+
+  it("does not let a Player link or unlink another Player's account", async () => {
+    await linkDevice(fx.memberBId, { rsn: "Their Acc", accountHash: MAIN_HASH })
+    session.mockResolvedValue({ user: { id: fx.memberAId } })
+
+    expect((await unlinkGameAccount({ accountHash: MAIN_HASH })).success).toBe(false)
+    // Never seen by memberA: nothing to link either.
+    expect((await linkGameAccount({ accountHash: ALT_HASH })).success).toBe(false)
+
+    expect(await listPluginAccountsForUser(fx.memberBId)).toEqual([
+      expect.objectContaining({ accountHash: MAIN_HASH, linked: true }),
+    ])
+    expect(await listPluginAccountsForUser(fx.memberAId)).toEqual([])
+  })
+})

@@ -98,6 +98,12 @@ export const POLICY_REGISTRY: Readonly<Record<string, PolicyEntry>> = {
   [`${A}runelite-link.ts#revokeDevice`]: auth(
     "revokes only devices owned by the caller"
   ),
+  [`${A}runelite-link.ts#linkGameAccount`]: auth(
+    "links only a game account the caller played; refused if another user linked it"
+  ),
+  [`${A}runelite-link.ts#unlinkGameAccount`]: auth(
+    "unlinks only the caller's own game accounts"
+  ),
   [`${A}auth.ts#registerUser`]: pub("sign-up; anonymous by definition"),
   [`${A}profile.ts#updateProfile`]: auth(SELF),
   [`${A}user.ts#linkRunescapeAccount`]: auth(SELF),

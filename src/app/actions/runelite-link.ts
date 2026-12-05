@@ -5,6 +5,12 @@ import { z } from "zod"
 
 import { logger } from "@/lib/logger"
 import { getServerAuthSession } from "@/server/auth"
+import { db } from "@/server/db"
+import { ACCOUNT_HASH_PATTERN } from "@/lib/auto-submission"
+import {
+  linkPluginAccountForUser,
+  unlinkPluginAccount,
+} from "@/server/plugin-accounts"
 import { limitAction } from "@/server/rate-limit"
 import {
   decideDeviceLink,
@@ -103,6 +109,75 @@ export async function revokeDevice(input: {
     return { success: true }
   } catch (error) {
     logger.error({ error }, "Error revoking a RuneLite device")
+    return { success: false, error: "Something went wrong. Please try again." }
+  }
+}
+
+const gameAccountSchema = z.object({
+  accountHash: z.string().regex(ACCOUNT_HASH_PATTERN),
+})
+const ACCOUNT_NOT_FOUND = "Game account not found"
+
+/**
+ * Links a game account the user played with the plugin, so its drops can be
+ * approved automatically. Refused while another Player has it linked.
+ */
+export async function linkGameAccount(input: {
+  accountHash: string
+}): Promise<ActionResult> {
+  const session = await getServerAuthSession()
+  if (!session?.user) return { success: false, error: "Unauthorized" }
+  const parsed = gameAccountSchema.safeParse(input)
+  if (!parsed.success) return { success: false, error: ACCOUNT_NOT_FOUND }
+  try {
+    const result = await linkPluginAccountForUser(
+      session.user.id,
+      parsed.data.accountHash
+    )
+    if (result === "not_found") return { success: false, error: ACCOUNT_NOT_FOUND }
+    if (result === "claimed") {
+      return {
+        success: false,
+        code: "claimed",
+        error:
+          "This game account is linked to another player. Ask them to unlink it, or contact a site administrator.",
+      }
+    }
+    revalidatePath("/profile/runelite")
+    return { success: true }
+  } catch (error) {
+    logger.error({ error }, "Error linking a game account")
+    return { success: false, error: "Something went wrong. Please try again." }
+  }
+}
+
+/**
+ * Unlinks one of the user's game accounts: its next drops wait for a
+ * reviewer. Past submissions stay as they are.
+ */
+export async function unlinkGameAccount(input: {
+  accountHash: string
+}): Promise<ActionResult> {
+  const session = await getServerAuthSession()
+  if (!session?.user) return { success: false, error: "Unauthorized" }
+  const parsed = gameAccountSchema.safeParse(input)
+  if (!parsed.success) return { success: false, error: ACCOUNT_NOT_FOUND }
+  try {
+    const unlinked = await db.transaction((tx) =>
+      unlinkPluginAccount(
+        {
+          userId: session.user.id,
+          accountHash: parsed.data.accountHash,
+          unlinkedBy: session.user.id,
+        },
+        tx
+      )
+    )
+    if (!unlinked) return { success: false, error: ACCOUNT_NOT_FOUND }
+    revalidatePath("/profile/runelite")
+    return { success: true }
+  } catch (error) {
+    logger.error({ error }, "Error unlinking a game account")
     return { success: false, error: "Something went wrong. Please try again." }
   }
 }

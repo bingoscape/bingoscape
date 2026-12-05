@@ -1,6 +1,6 @@
 import "server-only"
 
-import { and, eq, isNotNull, sql } from "drizzle-orm"
+import { and, eq, getTableName, isNotNull, or, sql } from "drizzle-orm"
 
 import type { AccountLinkStatus } from "@/lib/auto-submission"
 import { isValidRsn, rsnMatches } from "@/lib/rsn"
@@ -40,11 +40,21 @@ export interface PluginAccountResult {
   userHasLinkedAccounts: boolean
 }
 
+/**
+ * Whether the user trusts game accounts by link rather than by RSN: they have
+ * an account linked, or unlinked one (so its drops do not fall back to the
+ * RSN rule of legacy API keys).
+ */
 async function userHasLinked(ex: Executor, userId: string): Promise<boolean> {
   const [row] = await ex
     .select({ id: pluginAccounts.id })
     .from(pluginAccounts)
-    .where(and(eq(pluginAccounts.userId, userId), isNotNull(pluginAccounts.linkedAt)))
+    .where(
+      and(
+        eq(pluginAccounts.userId, userId),
+        or(isNotNull(pluginAccounts.linkedAt), isNotNull(pluginAccounts.unlinkedAt))
+      )
+    )
     .limit(1)
   return !!row
 }
@@ -76,22 +86,24 @@ export async function recordPluginAccount(
       and(eq(pluginAccounts.accountHash, accountHash), isNotNull(pluginAccounts.linkedAt))
     )
     .limit(1)
-  if (owner && owner.userId !== userId) {
-    return {
-      status: "other_user",
-      userHasLinkedAccounts: await userHasLinked(ex, userId),
-    }
-  }
+  // Another user's account is still recorded as seen, so the RuneLite page
+  // can show it as claimed.
+  const otherUser = !!owner && owner.userId !== userId
 
   const [previous] = await ex
-    .select({ lastRsn: pluginAccounts.lastRsn })
+    .select({ lastRsn: pluginAccounts.lastRsn, unlinkedAt: pluginAccounts.unlinkedAt })
     .from(pluginAccounts)
     .where(
       and(eq(pluginAccounts.userId, userId), eq(pluginAccounts.accountHash, accountHash))
     )
     .limit(1)
 
-  const linkedAt = linkReason && !owner ? now : null
+  // An account the user unlinked is only linked again on purpose.
+  const mayLink =
+    !!linkReason &&
+    !owner &&
+    !(linkReason === "rsn_match" && previous?.unlinkedAt)
+  const linkedAt = mayLink ? now : null
   const [row] = await ex
     .insert(pluginAccounts)
     .values({
@@ -108,6 +120,7 @@ export async function recordPluginAccount(
         lastRsn: sql`coalesce(excluded.last_rsn, ${pluginAccounts.lastRsn})`,
         lastSeenAt: now,
         linkedAt: sql`coalesce(${pluginAccounts.linkedAt}, excluded.linked_at)`,
+        ...(mayLink ? { unlinkedAt: null, unlinkedBy: null } : {}),
       },
     })
     .returning({ linkedAt: pluginAccounts.linkedAt })
@@ -126,7 +139,7 @@ export async function recordPluginAccount(
   }
 
   return {
-    status: linked ? "linked" : "unlinked",
+    status: otherUser ? "other_user" : linked ? "linked" : "unlinked",
     userHasLinkedAccounts: linked || (await userHasLinked(ex, userId)),
   }
 }
@@ -135,9 +148,13 @@ export interface PluginAccount {
   accountHash: string
   lastRsn: string | null
   linked: boolean
+  /** Linked to another user, so this user cannot link it. */
+  claimed: boolean
   firstSeenAt: Date
   lastSeenAt: Date
 }
+
+const PLUGIN_ACCOUNTS_TABLE = getTableName(pluginAccounts)
 
 /** The game accounts of a user, most recently seen first. */
 export async function listPluginAccountsForUser(userId: string): Promise<PluginAccount[]> {
@@ -146,11 +163,104 @@ export async function listPluginAccountsForUser(userId: string): Promise<PluginA
       accountHash: pluginAccounts.accountHash,
       lastRsn: pluginAccounts.lastRsn,
       linkedAt: pluginAccounts.linkedAt,
+      claimed: sql<boolean>`exists (
+        select 1 from ${pluginAccounts} as other
+        where other.account_hash = ${sql.identifier(PLUGIN_ACCOUNTS_TABLE)}.account_hash
+          and other.user_id <> ${sql.identifier(PLUGIN_ACCOUNTS_TABLE)}.user_id
+          and other.linked_at is not null
+      )`,
       firstSeenAt: pluginAccounts.firstSeenAt,
       lastSeenAt: pluginAccounts.lastSeenAt,
     })
     .from(pluginAccounts)
     .where(eq(pluginAccounts.userId, userId))
     .orderBy(sql`${pluginAccounts.lastSeenAt} desc`)
-  return rows.map(({ linkedAt, ...rest }) => ({ ...rest, linked: !!linkedAt }))
+  return rows.map(({ linkedAt, claimed, ...rest }) => ({
+    ...rest,
+    linked: !!linkedAt,
+    claimed: !!claimed,
+  }))
+}
+
+const UNIQUE_VIOLATION = "23505"
+
+function isUniqueViolation(error: unknown): boolean {
+  const cause = (error as { cause?: { code?: string } })?.cause
+  return (
+    (error as { code?: string })?.code === UNIQUE_VIOLATION ||
+    cause?.code === UNIQUE_VIOLATION
+  )
+}
+
+export type LinkPluginAccountResult = "linked" | "not_found" | "claimed"
+
+/**
+ * Links a game account the user has played with the plugin (reason
+ * `explicit`). Refused (`claimed`) while another user has it linked;
+ * `not_found` when the user never played it.
+ */
+export async function linkPluginAccountForUser(
+  userId: string,
+  accountHash: string,
+  now: Date = new Date()
+): Promise<LinkPluginAccountResult> {
+  try {
+    return await db.transaction(async (tx) => {
+      const [own] = await tx
+        .select({ id: pluginAccounts.id, linkedAt: pluginAccounts.linkedAt })
+        .from(pluginAccounts)
+        .where(
+          and(eq(pluginAccounts.userId, userId), eq(pluginAccounts.accountHash, accountHash))
+        )
+        .for("update")
+        .limit(1)
+      if (!own) return "not_found"
+      if (own.linkedAt) return "linked"
+      const [other] = await tx
+        .select({ id: pluginAccounts.id })
+        .from(pluginAccounts)
+        .where(
+          and(eq(pluginAccounts.accountHash, accountHash), isNotNull(pluginAccounts.linkedAt))
+        )
+        .limit(1)
+      if (other) return "claimed"
+      await tx
+        .update(pluginAccounts)
+        .set({ linkedAt: now, unlinkedAt: null, unlinkedBy: null })
+        .where(eq(pluginAccounts.id, own.id))
+      return "linked"
+    })
+  } catch (error) {
+    // Another user linked it at the same moment.
+    if (isUniqueViolation(error)) return "claimed"
+    throw error
+  }
+}
+
+/**
+ * Unlinks the game account `accountHash` from `userId`, recording who did it
+ * (the user, or a super admin settling a dispute). The row and its history
+ * stay; past submissions are not touched, only future automatic ones. Returns
+ * the account's last name, or null when it was not linked to the user.
+ */
+export async function unlinkPluginAccount(
+  input: { userId: string; accountHash: string; unlinkedBy: string; now?: Date },
+  ex: Executor = db
+): Promise<{ lastRsn: string | null } | null> {
+  const [row] = await ex
+    .update(pluginAccounts)
+    .set({
+      linkedAt: null,
+      unlinkedAt: input.now ?? new Date(),
+      unlinkedBy: input.unlinkedBy,
+    })
+    .where(
+      and(
+        eq(pluginAccounts.userId, input.userId),
+        eq(pluginAccounts.accountHash, input.accountHash),
+        isNotNull(pluginAccounts.linkedAt)
+      )
+    )
+    .returning({ lastRsn: pluginAccounts.lastRsn })
+  return row ?? null
 }
