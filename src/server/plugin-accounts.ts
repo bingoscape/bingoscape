@@ -17,12 +17,22 @@ export interface PluginAccountSighting {
   /** The name the plugin reported for the account. */
   rsn: string | null | undefined
   /**
-   * Link the account to the user unless another user linked it: the request
-   * came from a device the user linked, or the user just approved one.
+   * Why the account may be linked to the user (unless another user linked
+   * it); null only records the sighting. See `LinkReason`.
    */
-  link: boolean
+  linkReason: LinkReason | null
   now?: Date
 }
+
+/**
+ * Why a game account becomes linked (trusted for automatic approval):
+ *
+ * - `link_approval`: the plugin reported it with the link code the user approved;
+ * - `rsn_match`: a linked device reported it with the user's profile RSN as
+ *   its name (not after the account was unlinked from the user);
+ * - `explicit`: the user linked it on the RuneLite page.
+ */
+export type LinkReason = "link_approval" | "rsn_match" | "explicit"
 
 export interface PluginAccountResult {
   status: AccountLinkStatus
@@ -52,7 +62,7 @@ export async function recordPluginAccount(
   sighting: PluginAccountSighting,
   ex: Executor = db
 ): Promise<PluginAccountResult> {
-  const { userId, accountHash, link } = sighting
+  const { userId, accountHash, linkReason } = sighting
   const now = sighting.now ?? new Date()
   if (!accountHash) {
     return { status: "missing", userHasLinkedAccounts: await userHasLinked(ex, userId) }
@@ -81,7 +91,7 @@ export async function recordPluginAccount(
     )
     .limit(1)
 
-  const linkedAt = link && !owner ? now : null
+  const linkedAt = linkReason && !owner ? now : null
   const [row] = await ex
     .insert(pluginAccounts)
     .values({

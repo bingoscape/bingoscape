@@ -146,14 +146,29 @@ describe("linking game accounts", () => {
     ])
   })
 
-  it("links a new account played on an already linked device", async () => {
-    const token = await linkDevice(fx.memberAId)
+  it("leaves a never-seen account whose name is not the profile RSN for review", async () => {
+    await setProfileRsn(fx.memberAId, "Main Acc")
+    const token = await linkDevice(fx.memberAId, { rsn: "Main Acc", accountHash: MAIN_HASH })
 
     const result = await autoSubmit(token, { accountName: "Alt Acc", accountHash: ALT_HASH })
 
-    expect(result.autoApproved).toBe(true)
+    expect(result).toMatchObject({ autoApproved: false, autoMatchReason: "account_not_linked" })
+    expect((await storedSubmission(result.submissionId)).status).toBe("pending")
+    expect(await listPluginAccountsForUser(fx.memberAId)).toContainEqual(
+      expect.objectContaining({ accountHash: ALT_HASH, lastRsn: "Alt Acc", linked: false })
+    )
+  })
+
+  it("links a never-seen account whose name is the profile RSN, and approves its drop", async () => {
+    await setProfileRsn(fx.memberAId, "Main Acc")
+    const token = await linkDevice(fx.memberAId)
+
+    // Separators and case differ: still the same name.
+    const result = await autoSubmit(token, { accountName: "main_acc", accountHash: MAIN_HASH })
+
+    expect(result).toMatchObject({ autoApproved: true, autoMatchReason: null })
     expect(await listPluginAccountsForUser(fx.memberAId)).toEqual([
-      expect.objectContaining({ accountHash: ALT_HASH, lastRsn: "Alt Acc", linked: true }),
+      expect.objectContaining({ accountHash: MAIN_HASH, linked: true }),
     ])
     expect((await storedSubmission(result.submissionId)).accountLinkStatus).toBe("linked")
   })
@@ -224,10 +239,11 @@ describe("following RSN changes", () => {
     await setProfileRsn(fx.memberAId, "Old Name")
     const token = await linkDevice(fx.memberAId, { rsn: "Old Name", accountHash: MAIN_HASH })
 
-    await autoSubmit(token, { accountName: "New Name", accountHash: MAIN_HASH })
+    const result = await autoSubmit(token, { accountName: "New Name", accountHash: MAIN_HASH })
 
+    expect(result.autoApproved).toBe(true)
     expect(await listPluginAccountsForUser(fx.memberAId)).toEqual([
-      expect.objectContaining({ accountHash: MAIN_HASH, lastRsn: "New Name" }),
+      expect.objectContaining({ accountHash: MAIN_HASH, lastRsn: "New Name", linked: true }),
     ])
     const user = await db.query.users.findFirst({
       where: eq(users.id, fx.memberAId),

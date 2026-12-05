@@ -42,6 +42,7 @@ import {
   recordPluginAccount,
   type PluginAccountResult,
 } from "@/server/plugin-accounts"
+import { rsnMatches } from "@/lib/rsn"
 import {
   ACCOUNT_HASH_PATTERN,
   CLIENT_EVENT_ID_PATTERN,
@@ -340,14 +341,19 @@ export async function POST(
     }
 
     // Which game account this came from, relative to the submitter. A device
-    // the user linked vouches for the accounts played on it.
+    // the user linked only links an account it reports under the profile RSN;
+    // any other account waits for a reviewer until the user links it.
     let account: PluginAccountResult
     try {
       account = await recordPluginAccount({
         userId,
         accountHash,
         rsn: metadata.accountName,
-        link: viaLinkedDevice,
+        linkReason:
+          viaLinkedDevice &&
+          rsnMatches(metadata.accountName, participant.user?.runescapeName)
+            ? "rsn_match"
+            : null,
       })
     } catch (error) {
       logger.error({ error }, "Could not record the game account")

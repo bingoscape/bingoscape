@@ -317,7 +317,7 @@ export async function decideDeviceLink(
               userId,
               accountHash: row.requestedAccountHash,
               rsn: row.requestedRsn,
-              link: true,
+              linkReason: "link_approval",
               now,
             },
             sp
