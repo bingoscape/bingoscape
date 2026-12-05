@@ -7,6 +7,7 @@ import {
   History,
   Images,
   LayoutDashboard,
+  Plug,
   Shield,
   Users,
 } from "lucide-react"
@@ -24,6 +25,7 @@ const NAV_ITEMS = [
   { href: "/super-admin/clans", label: "Clans", icon: Shield },
   { href: "/super-admin/events", label: "Events", icon: Calendar },
   { href: "/super-admin/image-cache", label: "Images", icon: Images },
+  { href: "/super-admin/runelite", label: "RuneLite", icon: Plug },
   { href: "/super-admin/audit", label: "Audit log", icon: History },
 ] as const
 
