@@ -1,7 +1,10 @@
 /**
  * The test environment's seed (#281): what a freshly reset test database
  * contains, so testers can start right away. Only the prepare-database
- * command runs it, after a guarded reset; it never sees existing data.
+ * command (scripts/prepare-database.ts) runs it, after a guarded reset; it
+ * never sees existing data. Lives outside src/ like every seeding script: it
+ * writes memberships directly instead of through changeRole(), which the
+ * membership write gate only allows there.
  *
  * One Clan owned by a placeholder owner, one public Event of that Clan with a
  * visible 5x5 Board of Tiles, and two Teams of two placeholder Players each.
@@ -25,7 +28,7 @@ import {
   teams,
   tiles,
   users,
-} from "./schema"
+} from "../src/server/db/schema"
 
 const DAY_MS = 24 * 60 * 60 * 1000
 

@@ -8,6 +8,7 @@
  *   DATABASE_URL=... node .backfill/prepare-database.mjs
  */
 import { prepareDatabase } from "../src/server/db/prepare-database"
+import { seedTestDatabase } from "./seed-test-database"
 
 const databaseUrl = process.env.DATABASE_URL
 if (!databaseUrl) {
@@ -21,6 +22,7 @@ prepareDatabase({
     ALLOW_DB_RESET: process.env.ALLOW_DB_RESET,
     RESET_DB: process.env.RESET_DB,
   },
+  seed: seedTestDatabase,
 }).catch((error: unknown) => {
   console.error("[prepare-database] Failed:", error)
   process.exit(1)

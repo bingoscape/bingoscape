@@ -231,7 +231,7 @@ migrations work (for example `main`).
 Event_ of it (started yesterday, ends in 30 days) with a visible 5x5 _Seed
 Board_ (codephrase `seed`) and two Teams of two Players each. The owner and
 the Players are placeholders with no email, password or linked account, so
-nobody can sign in as them (`src/server/db/seed-test-database.ts`).
+nobody can sign in as them (`scripts/seed-test-database.ts`).
 
 **Testers** sign in with Discord. Put their emails in `SUPER_ADMIN_EMAILS` on
 the test resource for full access. The companion plugin can be pointed at
