@@ -18,6 +18,7 @@ import {
   type PrepareDatabaseEnv,
 } from "@/server/db/prepare-database"
 import { runRbacVerification, violations } from "@/server/authz/verification"
+import { seedTestDatabase } from "../../../scripts/seed-test-database"
 import { migrationTags } from "./helpers/migration-db"
 
 jest.setTimeout(120_000)
@@ -48,7 +49,12 @@ afterAll(async () => {
 const silent = { info: () => undefined, warn: () => undefined }
 
 async function run(databaseUrl: string, env: PrepareDatabaseEnv) {
-  return prepareDatabase({ databaseUrl, env, logger: silent })
+  return prepareDatabase({
+    databaseUrl,
+    env,
+    logger: silent,
+    seed: seedTestDatabase,
+  })
 }
 
 async function withSql<T>(url: string, fn: (sql: postgres.Sql) => Promise<T>) {

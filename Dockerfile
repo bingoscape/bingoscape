@@ -38,7 +38,7 @@ COPY package.json ./package.json
 COPY drizzle ./drizzle
 COPY drizzle.config.prod.js ./drizzle.config.js
 COPY src/server/db ./src/server/db
-COPY scripts/prepare-database.ts ./scripts/prepare-database.ts
+COPY scripts/prepare-database.ts scripts/seed-test-database.ts ./scripts/
 
 # The prepare-database command (#279): resets the test environment's database
 # when its guards allow it, runs the migrations, and seeds after a reset.
