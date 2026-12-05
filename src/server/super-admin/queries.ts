@@ -20,6 +20,7 @@ import {
   type AnyColumn,
   type SQL,
 } from "drizzle-orm"
+import { alias } from "drizzle-orm/pg-core"
 
 import { db } from "@/server/db"
 import {
@@ -32,6 +33,7 @@ import {
   teamMembers,
   adminAuditLog,
   osrsImageCache,
+  pluginAccounts,
   teamTileSubmissions,
   teams,
   tiles,
@@ -1474,4 +1476,53 @@ export async function getImageCacheSummary(): Promise<ImageCacheSummary> {
     stale: row?.stale ?? 0,
     totalBytes: row?.totalBytes ?? 0,
   }
+}
+
+/* -------------------------------------------------------------------------- */
+/* RuneLite game accounts                                                      */
+/* -------------------------------------------------------------------------- */
+
+export interface GameAccountRow {
+  userId: string
+  userName: string | null
+  runescapeName: string | null
+  lastRsn: string | null
+  linked: boolean
+  lastSeenAt: Date
+  unlinkedAt: Date | null
+  unlinkedById: string | null
+  unlinkedByName: string | null
+}
+
+/**
+ * Every Player who played the game account `accountHash` with the plugin, the
+ * one it is linked to first, with the last unlink (who, when).
+ */
+export async function findGameAccount(
+  accountHash: string
+): Promise<GameAccountRow[]> {
+  await requireSuperAdmin()
+
+  const unlinker = alias(users, "unlinker")
+  const rows = await db
+    .select({
+      userId: users.id,
+      userName: users.name,
+      runescapeName: users.runescapeName,
+      lastRsn: pluginAccounts.lastRsn,
+      linkedAt: pluginAccounts.linkedAt,
+      lastSeenAt: pluginAccounts.lastSeenAt,
+      unlinkedAt: pluginAccounts.unlinkedAt,
+      unlinkedById: pluginAccounts.unlinkedBy,
+      unlinkedByName: unlinker.name,
+    })
+    .from(pluginAccounts)
+    .innerJoin(users, eq(users.id, pluginAccounts.userId))
+    .leftJoin(unlinker, eq(unlinker.id, pluginAccounts.unlinkedBy))
+    .where(eq(pluginAccounts.accountHash, accountHash))
+    .orderBy(
+      sql`${pluginAccounts.linkedAt} is null`,
+      desc(pluginAccounts.lastSeenAt)
+    )
+  return rows.map(({ linkedAt, ...rest }) => ({ ...rest, linked: !!linkedAt }))
 }
