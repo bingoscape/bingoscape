@@ -15,7 +15,7 @@ by a fresh agent, test-first (tdd skill), and ends with a handoff file in this f
    | 1 | `claude/vibrant-hypatia-hivqp5-phase1` | phase 0 branch |
    | 2 | `claude/vibrant-hypatia-hivqp5-phase2` | phase 1 branch |
    | 3 | `claude/vibrant-hypatia-hivqp5-phase3` | phase 2 branch |
-   | 4 | `claude/vibrant-hypatia-hivqp5-phase4` | phase 3 branch |
+   | 4 | ~~`claude/vibrant-hypatia-hivqp5-phase4`~~ (dropped) | - |
    Create your branch from the previous phase's branch tip. Only touch a repo if the phase needs it;
    if a phase has no changes in a repo, say so in the handoff and the next phase stacks on the last branch that exists.
 4. Before pushing: web `npm run lint`, `npx tsc --noEmit`, `npm test` (relevant files at least);
@@ -108,6 +108,8 @@ Web (`bingoscape`):
 - Do NOT disable legacy keys; document the cut-over criteria in the handoff.
 
 ## Phase 4 — Automatic KC / XP (and collection log) tile tracking
+
+**Dropped — not planned.** Phase 3 is the final phase of this work; the text below is kept for reference only.
 
 - Goal: tiles that aren't drops (kill count, XP gained, collection log slots) progress automatically from plugin data instead of screenshots.
 - Plugin: capture KC from chat messages (boss/raid "Your X kill count is: N"), XP from `StatChanged`, collection-log unlock chat messages, and pets/clue/raid completions; send them as typed progress events (with `clientEventId`, accountHash, RSN) to a new `/api/runelite/v1/progress` endpoint; batch and debounce; respect the linked account.
