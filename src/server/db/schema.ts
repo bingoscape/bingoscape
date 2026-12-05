@@ -848,6 +848,9 @@ export const submissions = createTable(
     accountLinkStatus: varchar("account_link_status", { length: 16 }),
     // The earlier submission of the same event whose screenshot has the same
     // bytes (`images.content_hash`); a reused screenshot is never auto-approved.
+    // When the auto-submission route approved it without a reviewer; stays set
+    // when a reviewer later takes the approval back (a reversal).
+    autoApprovedAt: timestamp("auto_approved_at", { withTimezone: true }),
     duplicateOfSubmissionId: uuid("duplicate_of_submission_id").references(
       (): AnyPgColumn => submissions.id,
       { onDelete: "set null" }
@@ -1606,6 +1609,42 @@ export const rateLimitCounters = createTable("rate_limit_counters", {
   count: integer("count").notNull(),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
 })
+
+/**
+ * RuneLite API usage per hour (`recordRuneliteUsage` in
+ * `@/server/runelite-usage`): one row per hour, user, credential kind
+ * (`api_key`/`device`) and plugin version ('' when none was sent), with the
+ * number of authenticated requests. Feeds the requests-per-user-per-hour and
+ * plugin-version metrics.
+ */
+export const runeliteUsageHourly = createTable(
+  "runelite_usage_hourly",
+  {
+    hour: timestamp("hour", { withTimezone: true }).notNull(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    credentialKind: varchar("credential_kind", { length: 16 })
+      .$type<"api_key" | "device">()
+      .notNull(),
+    pluginVersion: varchar("plugin_version", { length: 32 })
+      .notNull()
+      .default(""),
+    requests: integer("requests").notNull().default(0),
+  },
+  (table) => ({
+    pk: primaryKey({
+      name: "runelite_usage_hourly_pk",
+      columns: [
+        table.hour,
+        table.userId,
+        table.credentialKind,
+        table.pluginVersion,
+      ],
+    }),
+    userIdx: index("runelite_usage_hourly_user_idx").on(table.userId),
+  })
+)
 
 export const discordWebhooks = createTable("discord_webhooks", {
   id: uuid("id").defaultRandom().primaryKey(),

@@ -16,6 +16,7 @@ import {
 import { db } from "@/server/db"
 import { apiKeys } from "@/server/db/schema"
 import { checkAccessToken } from "@/server/device-link"
+import { recordRuneliteUsage } from "@/server/runelite-usage"
 
 /** `apiKeys.lastUsed` is written at most this often per key. */
 export const LAST_USED_THROTTLE_MS = 60_000
@@ -243,8 +244,13 @@ export async function requireApiKey(
   if (outdated) return { response: outdated }
   try {
     const check = await authenticateApiRequest(req, scope)
-    if (check.ok) return { userId: check.key.userId, key: check.key }
-    return { response: apiKeyRejectionResponse(check.reason) }
+    if (!check.ok) return { response: apiKeyRejectionResponse(check.reason) }
+    await recordRuneliteUsage({
+      userId: check.key.userId,
+      kind: check.key.kind,
+      pluginVersion: pluginVersionOf(req),
+    })
+    return { userId: check.key.userId, key: check.key }
   } catch (error) {
     logger.error({ error }, "Error validating API key")
     return { response: apiKeyRejectionResponse("unknown") }

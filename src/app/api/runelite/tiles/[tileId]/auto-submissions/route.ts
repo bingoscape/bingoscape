@@ -475,6 +475,7 @@ export async function POST(
             locationWorldNumber: metadata.worldNumber ?? null,
             locationRegionId: metadata.regionId ?? null,
             reviewedAt: shouldAutoApprove ? new Date() : null,
+            autoApprovedAt: shouldAutoApprove ? new Date() : null,
             submissionValue:
               metadata.quantity && metadata.quantity > 0
                 ? metadata.quantity
