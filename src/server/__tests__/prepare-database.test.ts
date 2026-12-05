@@ -34,12 +34,10 @@ beforeAll(async () => {
     .withDatabase("bingoscape_test")
     .start()
   testUrl = container.getConnectionUri()
-  const admin = postgres(testUrl, { max: 1 })
-  await admin.unsafe(`CREATE DATABASE "bingoscape_staging"`)
-  await admin.end()
-  const url = new URL(testUrl)
-  url.pathname = "/bingoscape_staging"
-  otherUrl = url.toString()
+  otherUrl = await createDatabase("bingoscape_staging")
+  // Every test starts from migrated databases, whichever runs first.
+  await run(testUrl, {})
+  await run(otherUrl, {})
 })
 
 afterAll(async () => {
@@ -55,6 +53,14 @@ async function run(databaseUrl: string, env: PrepareDatabaseEnv) {
     logger: silent,
     seed: seedTestDatabase,
   })
+}
+
+/** Creates an empty database in the container and returns its URL. */
+async function createDatabase(name: string): Promise<string> {
+  await withSql(testUrl, (sql) => sql.unsafe(`CREATE DATABASE "${name}"`))
+  const url = new URL(testUrl)
+  url.pathname = `/${name}`
+  return url.toString()
 }
 
 async function withSql<T>(url: string, fn: (sql: postgres.Sql) => Promise<T>) {
@@ -94,10 +100,12 @@ async function markerExists(url: string): Promise<boolean> {
 
 describe("prepareDatabase", () => {
   it("migrates an empty database without resetting it", async () => {
-    const result = await run(testUrl, {})
+    const emptyUrl = await createDatabase("bingoscape_empty")
+
+    const result = await run(emptyUrl, {})
 
     expect(result).toEqual({ reset: false })
-    expect(await appliedMigrations(testUrl)).toBe(migrationTags().length)
+    expect(await appliedMigrations(emptyUrl)).toBe(migrationTags().length)
   })
 
   it.each<[string, PrepareDatabaseEnv]>([
@@ -118,7 +126,6 @@ describe("prepareDatabase", () => {
 
   it("keeps the data of a database not named bingoscape_test, even with both flags", async () => {
     const warnings: string[] = []
-    await run(otherUrl, {})
     await plantMarker(otherUrl)
 
     const result = await prepareDatabase({
@@ -200,7 +207,9 @@ describe("prepareDatabase", () => {
         },
       })
     ).rejects.toThrow("seed broke")
-    expect(warnings.join("\n")).toContain("deploying again, with the reset ticked")
+    expect(warnings.join("\n")).toContain(
+      "deploying again, with the reset ticked"
+    )
 
     // Leave a seeded database behind, as the other tests found it.
     expect(await run(testUrl, RESET)).toEqual({ reset: true })
