@@ -14,6 +14,7 @@ import { loadEventActor } from "@/server/authz/actor"
 import { applyBlindBoard, isBlindBoard } from "@/server/blind-board"
 import { getBattleshipTeamSummary } from "@/server/battleship"
 import { mapStatus } from "@/lib/statusMapping"
+import { keyToProxyUrl, parseWikiImageUrl } from "@/lib/osrs-image"
 import {
   getTierEarnedXp,
   getTierXpRequired,
@@ -172,6 +173,20 @@ function toLockedStub(tile: TileWithGoals): TileWithGoals {
     tierLocked: true,
     goals: [],
   }
+}
+
+/**
+ * The header image as the RuneLite plugin may download it. The plugin hub lets
+ * plugins connect only to the BingoScape server, so an OSRS Wiki image is named
+ * by its cached route (relative, resolved against the plugin's server URL).
+ * Unlike `toProxyUrl`, this ignores `OSRS_IMAGE_PROXY`: that flag rolls back
+ * how the website renders images, and the plugin cannot use wiki URLs at all.
+ * Other values pass unchanged; the plugin skips hosts it may not contact.
+ */
+function headerImageForPlugin(url: string | null): string | null {
+  if (!url) return url
+  const wiki = parseWikiImageUrl(url)
+  return wiki ? keyToProxyUrl(wiki.key) : url
 }
 
 /**
@@ -365,7 +380,7 @@ export async function formatBingoData(
       id: tile.id,
       title: tile.title,
       description: tile.description,
-      headerImage: tile.headerImage,
+      headerImage: headerImageForPlugin(tile.headerImage),
       weight: tile.weight,
       index: tile.index,
       tier: tile.tier,
