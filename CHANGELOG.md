@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **RuneLite boards name wiki header images by their cached route.** The RuneLite API sends OSRS Wiki header images as `/api/osrs-image/<key>` (relative) instead of the wiki URL, whatever `OSRS_IMAGE_PROXY` says, because the plugin hub lets the plugin download images only from bingoscape.org. Other header images are sent unchanged; plugins from this change on skip hosts other than the BingoScape server. Older plugins resolve the relative path against their Server URL, so they keep showing the images
+
 ## [1.3.0] - 2026-12-05
 
 ### Added
