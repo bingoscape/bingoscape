@@ -123,7 +123,7 @@ describe("goal/Tile mutations in bingo.ts reject non-managers", () => {
   })
 
   it("createMetricGoal", async () => {
-    const result = await createMetricGoal("tile-1", "overall", "Overall", 10)
+    const result = await createMetricGoal("tile-1", "skill", "overall", 10)
     expect(result.success).toBe(false)
     expectNoWrites()
   })

@@ -611,6 +611,12 @@ const CASES: Case[] = [
     call: (x) => tracker.unlinkWiseOldManCompetition(x.event2.bingoId),
     expect: "denied",
   },
+  {
+    key: key("tracker.ts", "setTrackerTeamLink"),
+    call: (x) =>
+      tracker.setTrackerTeamLink(x.event2.bingoId, x.event2.teamId, "WOM"),
+    expect: "denied",
+  },
   // --- goals --------------------------------------------------------------
   {
     key: key("bingo.ts", "createGoals"),
@@ -646,7 +652,7 @@ const CASES: Case[] = [
   {
     key: key("bingo.ts", "updateMetricGoal"),
     call: (x) =>
-      bingo.updateMetricGoal(x.event2.goalId, "overall", "Overall", 10),
+      bingo.updateMetricGoal(x.event2.goalId, "skill", "overall", 10),
     expect: "denied",
   },
   {

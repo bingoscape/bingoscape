@@ -12,13 +12,24 @@ import {
   discordWebhooks,
 } from "@/server/db/schema"
 import { fetchCompetitionFromWOM } from "./wiseoldman"
-import { WOMClient } from "@wise-old-man/utils"
+import {
+  WOMClient,
+  type CompetitionDetailsResponse,
+  type Metric,
+} from "@wise-old-man/utils"
 import { logger } from "@/lib/logger"
 import { checkAndAutoCompleteTile } from "@/server/tile-completion"
+import { validateMetricName } from "@/server/goal-create"
+import {
+  matchWomTeams,
+  teamGains,
+  type GainsTeam,
+} from "@/lib/wom-team-matching"
 import {
   requirePermissionForBingo,
   requireSession,
   actionFailure,
+  type ActionFailure,
 } from "@/server/authz"
 import { limitAction } from "@/server/rate-limit"
 import { unstable_noStore as noStore } from "next/cache"
@@ -31,7 +42,30 @@ import {
   type TileCompleteEmbedData,
 } from "@/lib/discord-webhook"
 
-export async function syncTrackerProgress(bingoId: string) {
+const UNLINKED_REASON = {
+  tie: "members split evenly between WOM teams",
+  conflict: "another team claims the same WOM team",
+  "no-shared-rsns": "no member is in the competition",
+} as const
+
+export interface TrackerSyncResult {
+  success: true
+  message: string
+  /** One readable line per problem, covering the fields below too. */
+  warnings: string[]
+  /** Teams of a team competition without a WOM team: skipped this sync. */
+  unlinkedTeams: {
+    teamId: string
+    teamName: string
+    reason: keyof typeof UNLINKED_REASON
+  }[]
+  /** WOM teams of the competition that no Bingoscape team is linked to. */
+  unmatchedWomTeams: string[]
+}
+
+export async function syncTrackerProgress(
+  bingoId: string
+): Promise<TrackerSyncResult | ActionFailure> {
   noStore()
   try {
     // Syncing writes Team progress and may complete Tiles: managers only.
@@ -52,25 +86,7 @@ export async function syncTrackerProgress(bingoId: string) {
 
     const eventId = bingo.eventId
 
-    // 2. Fetch WOM competition details
-    const womResult = await fetchCompetitionFromWOM(bingo.womCompetitionId)
-    if (!womResult.success || !womResult.data) {
-      return {
-        success: false,
-        error: womResult.error || "Failed to fetch WOM competition",
-      }
-    }
-    const womComp = womResult.data as {
-      startsAt?: Date | string
-      endsAt?: Date | string
-      participations: {
-        teamName?: string
-        progress?: { gained?: number }
-        player: { username: string }
-      }[]
-    }
-
-    // 3. Get all metric goals for this bingo
+    // 2. Get all metric goals for this bingo
     const eventTilesList = await db
       .select({
         id: tiles.id,
@@ -100,92 +116,54 @@ export async function syncTrackerProgress(bingoId: string) {
       ),
       with: { metricGoal: true },
     })
-    const mGoals = allGoals.filter(
-      (g) => g.goalType === "metric" && g.metricGoal
+    const mGoals = allGoals.flatMap((g) =>
+      g.goalType === "metric" && g.metricGoal
+        ? [{ ...g, metricName: g.metricGoal.metricName }]
+        : []
     )
 
-    if (mGoals.length === 0) {
-      return { success: true as const, message: "No metric goals to sync" }
+    const result: TrackerSyncResult = {
+      success: true,
+      message: "Sync complete",
+      warnings: [],
+      unlinkedTeams: [],
+      unmatchedWomTeams: [],
     }
 
-    // 4. Gather participants and fetch individual gains
-    const startsAt = womComp.startsAt
-      ? new Date(womComp.startsAt)
-      : bingo.event.startDate
-    let endsAt = womComp.endsAt ? new Date(womComp.endsAt) : new Date()
-    if (endsAt > new Date()) {
-      endsAt = new Date()
-    }
-
-    const uniqueRsns = Array.from(
-      new Set(womComp.participations.map((p) => p.player.username))
-    )
-    const womClient = new WOMClient({ apiKey: process.env.WISEOLDMAN_API_KEY })
-    interface WOMGainsData {
-      data?: {
-        skills?: Record<string, { experience?: { gained?: number } }>
-        bosses?: Record<string, { kills?: { gained?: number } }>
-        activities?: Record<string, { score?: { gained?: number } }>
-        computed?: Record<string, { value?: { gained?: number } }>
-      }
-    }
-    const gainsMap = new Map<string, WOMGainsData>()
-
-    for (let i = 0; i < uniqueRsns.length; i += 5) {
-      const chunk = uniqueRsns.slice(i, i + 5)
-      await Promise.all(
-        chunk.map(async (rsn) => {
-          try {
-            const gains = await womClient.players.getPlayerGains(rsn, {
-              startDate: startsAt.toISOString() as unknown as Date,
-              endDate: endsAt.toISOString() as unknown as Date,
-            })
-            gainsMap.set(rsn, gains)
-          } catch (err) {
-            logger.warn({ err, rsn }, `Failed to fetch gains for ${rsn}`)
-          }
-        })
+    // Legacy goals may name a metric WOM does not know: WOM would reject the whole request.
+    const unknownMetrics = [
+      ...new Set(
+        mGoals
+          .map((g) => g.metricName)
+          .filter((name) => validateMetricName(name) !== null)
+      ),
+    ]
+    if (unknownMetrics.length > 0) {
+      result.warnings.push(
+        `Unknown metrics left out: ${unknownMetrics.join(", ")}`
       )
+    }
+    const syncGoals = mGoals.filter(
+      (g) => !unknownMetrics.includes(g.metricName)
+    )
 
-      // Delay between chunks to prevent rate-limiting
-      if (i + 5 < uniqueRsns.length) {
-        await new Promise((resolve) => setTimeout(resolve, 500))
-      }
+    if (syncGoals.length === 0) {
+      return { ...result, message: "No metric goals to sync" }
     }
 
-    function getMetricGain(
-      gains: WOMGainsData | undefined,
-      metricName: string
-    ): number {
-      if (!gains || !gains.data) return 0
-      const { data } = gains
-
-      if (data.skills && data.skills[metricName]) {
-        return data.skills[metricName].experience?.gained || 0
+    // 3. One WOM request returns every participation's gains for these metrics
+    const womResult = await fetchCompetitionFromWOM(bingo.womCompetitionId, [
+      ...new Set(syncGoals.map((g) => g.metricName as Metric)),
+    ])
+    if (!womResult.success || !womResult.data) {
+      return {
+        success: false,
+        error: womResult.error || "Failed to fetch WOM competition",
       }
-      if (data.bosses && data.bosses[metricName]) {
-        return data.bosses[metricName].kills?.gained || 0
-      }
-      if (data.activities && data.activities[metricName]) {
-        return data.activities[metricName].score?.gained || 0
-      }
-      if (data.computed && data.computed[metricName]) {
-        return data.computed[metricName].value?.gained || 0
-      }
-      return 0
     }
+    const womComp = womResult.data as CompetitionDetailsResponse
 
-    // 5. Map teams and progress
-    const updatedTiles = new Set<string>()
-
-    // Accumulators for Discord notifications — populated during loops, dispatched at the end
-    const pendingGoalNotifications: Array<
-      GoalCompleteEmbedData & { progressId: string | undefined }
-    > = []
-    const pendingTileNotifications: Array<
-      TileCompleteEmbedData & { submissionId: string | undefined }
-    > = []
-
+    // 4. Link teams and sum their gains
     const eventTeams = await db.query.teams.findMany({
       where: eq(teams.eventId, eventId),
       with: {
@@ -199,40 +177,92 @@ export async function syncTrackerProgress(bingoId: string) {
         },
       },
     })
+    const bingoTeams = eventTeams.map((team) => ({
+      id: team.id,
+      name: team.name,
+      trackerTeamName: team.trackerTeamName,
+      memberRsns: team.teamMembers.flatMap((tm) => {
+        const metadata = tm.user.playerMetadata?.find(
+          (pm) => pm.eventId === eventId
+        )
+        const rsn = metadata?.runescapeNameOverride || tm.user.runescapeName
+        return rsn ? [rsn] : []
+      }),
+    }))
 
-    for (const team of eventTeams) {
-      for (const mGoal of mGoals) {
-        let gained = 0
-        const metricName = mGoal.metricGoal?.metricName
-        if (!metricName) continue
-
-        const teamRsns = team.teamMembers.map((tm) => {
-          const metadata = tm.user.playerMetadata?.find(
-            (pm) => pm.eventId === eventId
+    let syncTeams: ((typeof bingoTeams)[number] & GainsTeam)[]
+    const newLinks: { teamId: string; womTeamName: string }[] = []
+    if (womComp.type === "team") {
+      const match = matchWomTeams(bingoTeams, womComp.participations)
+      syncTeams = []
+      for (const link of match.links) {
+        const team = bingoTeams.find((t) => t.id === link.teamId)
+        if (!team) continue
+        if (link.status === "linked") {
+          syncTeams.push({ ...team, womTeamName: link.womTeamName })
+          if (link.isNew) newLinks.push(link)
+        } else {
+          result.unlinkedTeams.push({
+            teamId: team.id,
+            teamName: team.name,
+            reason: link.reason,
+          })
+          result.warnings.push(
+            `${team.name} was skipped: not linked to a WOM team (${UNLINKED_REASON[link.reason]})`
           )
-          return (
-            metadata?.runescapeNameOverride || tm.user.runescapeName
-          )?.toLowerCase()
-        })
-
-        for (const participation of womComp.participations) {
-          if (
-            participation.teamName === (team.trackerTeamName || team.name) ||
-            teamRsns.includes(participation.player.username.toLowerCase())
-          ) {
-            const rsn = participation.player.username
-            const playerGains = gainsMap.get(rsn)
-            gained += getMetricGain(playerGains, metricName)
-          }
         }
+      }
+      result.unmatchedWomTeams = match.unmatchedWomTeams
+      for (const name of match.unmatchedWomTeams) {
+        result.warnings.push(`WOM team "${name}" has no Bingoscape team`)
+      }
+      // Two stored links to one WOM team are the organiser's choice: kept, but flagged.
+      for (const womTeamName of new Set(syncTeams.map((t) => t.womTeamName))) {
+        const sharing = syncTeams.filter((t) => t.womTeamName === womTeamName)
+        if (sharing.length > 1) {
+          result.warnings.push(
+            `WOM team "${womTeamName}" is linked to ${sharing.map((t) => t.name).join(", ")}; its players count for each`
+          )
+        }
+      }
+    } else {
+      syncTeams = bingoTeams.map((team) => ({ ...team, womTeamName: null }))
+    }
 
-        if (gained > 0) {
-          const existingProgress = await db.query.teamGoalProgress.findFirst({
+    const gains = teamGains(womComp.participations, syncTeams)
+
+    // 5. Store links and progress
+    const updatedTiles = new Set<string>()
+
+    // Accumulators for Discord notifications — populated during loops, dispatched at the end
+    const pendingGoalNotifications: Array<
+      GoalCompleteEmbedData & { progressId: string | undefined }
+    > = []
+    const pendingTileNotifications: Array<
+      TileCompleteEmbedData & { submissionId: string | undefined }
+    > = []
+
+    await db.transaction(async (tx) => {
+      for (const { teamId, womTeamName } of newLinks) {
+        await tx
+          .update(teams)
+          .set({ trackerTeamName: womTeamName, updatedAt: new Date() })
+          .where(eq(teams.id, teamId))
+      }
+
+      for (const team of syncTeams) {
+        for (const mGoal of syncGoals) {
+          const { metricName } = mGoal
+          const gained = gains[team.id]?.[metricName] ?? 0
+
+          const existingProgress = await tx.query.teamGoalProgress.findFirst({
             where: and(
               eq(teamGoalProgress.teamId, team.id),
               eq(teamGoalProgress.goalId, mGoal.id)
             ),
           })
+          // A lower value or 0 still replaces a stored one; no row is created for 0.
+          if (!existingProgress && gained <= 0) continue
 
           // Detect first-time goal completion for Discord notification.
           // We skip if notificationSent is already true to prevent repeat pings on re-syncs.
@@ -242,25 +272,23 @@ export async function syncTrackerProgress(bingoId: string) {
           const isNowComplete = gained >= mGoal.targetValue
 
           if (existingProgress) {
-            // Build update payload — mark completedAt on first-time completion
-            const setFields = {
-              currentValue: gained,
-              updatedAt: new Date(),
-              ...(wasIncomplete && isNowComplete
-                ? { completedAt: new Date(), notificationSent: true }
-                : {}),
-            }
-            await db
+            // completedAt is only ever set here, never cleared
+            await tx
               .update(teamGoalProgress)
-              .set(setFields)
+              .set({
+                currentValue: gained,
+                updatedAt: new Date(),
+                ...(wasIncomplete && isNowComplete
+                  ? { completedAt: new Date(), notificationSent: true }
+                  : {}),
+              })
               .where(eq(teamGoalProgress.id, existingProgress.id))
           } else {
-            const isFirstSyncComplete = gained >= mGoal.targetValue
-            await db.insert(teamGoalProgress).values({
+            await tx.insert(teamGoalProgress).values({
               teamId: team.id,
               goalId: mGoal.id,
               currentValue: gained,
-              ...(isFirstSyncComplete
+              ...(isNowComplete
                 ? { completedAt: new Date(), notificationSent: true }
                 : {}),
             })
@@ -286,39 +314,44 @@ export async function syncTrackerProgress(bingoId: string) {
           updatedTiles.add(`${mGoal.tileId}:${team.id}`)
         }
       }
-    }
 
-    for (const item of updatedTiles) {
-      const [tileId, teamId] = item.split(":")
-      if (tileId && teamId) {
-        const result = await checkAndAutoCompleteTile(db, tileId, teamId)
+      for (const item of updatedTiles) {
+        const [tileId, teamId] = item.split(":")
+        if (!tileId || !teamId) continue
+
+        // checkAndAutoCompleteTile reverts a completed Tile whose goals fell short: a sync never revokes.
+        const current = await tx.query.teamTileSubmissions.findFirst({
+          where: and(
+            eq(teamTileSubmissions.tileId, tileId),
+            eq(teamTileSubmissions.teamId, teamId)
+          ),
+        })
+        if (current?.status === "completed") continue
+
+        const completion = await checkAndAutoCompleteTile(tx, tileId, teamId)
 
         // Stage a tile-complete notification only when the tile *just* transitioned to completed
-        if (result.autoCompleted && (result.wasUpdated ?? result.wasCreated)) {
-          // Guard: skip if we already sent a notification for this tile submission
-          const submissionId = result.submission?.id
-          if (submissionId) {
-            const sub = await db.query.teamTileSubmissions.findFirst({
-              where: eq(teamTileSubmissions.id, submissionId),
+        if (
+          completion.autoCompleted &&
+          (completion.wasUpdated ?? completion.wasCreated) &&
+          completion.submission?.id &&
+          !completion.submission.notificationSent
+        ) {
+          const team = eventTeams.find((t) => t.id === teamId)
+          const tile = tileMap.get(tileId)
+          if (team && tile) {
+            pendingTileNotifications.push({
+              teamName: team.name,
+              tileName: tile.title,
+              tileDescription: tile.description,
+              eventTitle: bingo.event.title,
+              bingoTitle: bingo.title,
+              submissionId: completion.submission.id,
             })
-            if (!sub?.notificationSent) {
-              const team = eventTeams.find((t) => t.id === teamId)
-              const tile = tileMap.get(tileId)
-              if (team && tile) {
-                pendingTileNotifications.push({
-                  teamName: team.name,
-                  tileName: tile.title,
-                  tileDescription: tile.description,
-                  eventTitle: bingo.event.title,
-                  bingoTitle: bingo.title,
-                  submissionId,
-                })
-              }
-            }
           }
         }
       }
-    }
+    })
 
     // Dispatch all accumulated Discord notifications in one batch at the end
     if (
@@ -380,7 +413,7 @@ export async function syncTrackerProgress(bingoId: string) {
       }
     }
 
-    return { success: true as const, message: "Sync complete" }
+    return result
   } catch (error) {
     logger.error({ error }, "Error syncing tracker progress:", error)
     return actionFailure(error, "Failed to sync tracker progress")
@@ -511,5 +544,31 @@ export async function unlinkWiseOldManCompetition(bingoId: string) {
   } catch (error) {
     logger.error({ error }, "Error unlinking WOM competition:", error)
     return actionFailure(error, "Failed to unlink WOM competition")
+  }
+}
+
+/** Organiser override of a team's WOM team; `null` = automatic matching on the next sync. */
+export async function setTrackerTeamLink(
+  bingoId: string,
+  teamId: string,
+  womTeamName: string | null
+) {
+  try {
+    const eventId = await requirePermissionForBingo(bingoId, "board:manage")
+
+    const updated = await db.transaction((tx) =>
+      tx
+        .update(teams)
+        .set({ trackerTeamName: womTeamName, updatedAt: new Date() })
+        .where(and(eq(teams.id, teamId), eq(teams.eventId, eventId)))
+        .returning({ id: teams.id })
+    )
+    if (updated.length === 0) {
+      return { success: false as const, error: "Team not found in this event" }
+    }
+    return { success: true as const }
+  } catch (error) {
+    logger.error({ error }, "Error setting tracker team link:", error)
+    return actionFailure(error, "Failed to save team link")
   }
 }
