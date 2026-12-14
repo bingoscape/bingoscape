@@ -498,6 +498,7 @@ export function BoardHeader({
             bingoId={activeBingo.id}
             womCompetitionId={activeBingo.womCompetitionId}
             womVerificationCode={activeBingo.womVerificationCode}
+            teams={teams}
             isOpen={trackerOpen}
             onClose={() => onTrackerOpenChange(false)}
           />

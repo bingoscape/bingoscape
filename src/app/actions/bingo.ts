@@ -102,6 +102,7 @@ import {
   insertGoal,
   metricGoalDescription,
   nextOrderIndex,
+  validateMetricName,
   validateNewGoal,
   type CreateGoalsOptions as SharedCreateGoalsOptions,
   type NewGoalInput as SharedNewGoalInput,
@@ -847,8 +848,9 @@ export async function updateMetricGoal(
 ) {
   try {
     await requirePermissionForGoal(goalId, "board:manage")
-    const targetError = validateTargetValue(targetValue)
-    if (targetError) return { success: false, error: targetError }
+    const inputError =
+      validateTargetValue(targetValue) ?? validateMetricName(metricName)
+    if (inputError) return { success: false, error: inputError }
     const goalDescription = metricGoalDescription(metricName, description)
 
     // Update the base goal

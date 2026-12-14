@@ -10,6 +10,7 @@ import {
   createGoals,
   createItemGoal,
   createMetricGoal,
+  updateMetricGoal,
   type NewGoalInput,
 } from "@/app/actions/bingo"
 import { goalGroups, goals, itemGoals, metricGoals } from "@/server/db/schema"
@@ -33,7 +34,8 @@ jest.mock("@/server/db", () => {
   const tx = { insert: jest.fn(), select: jest.fn() }
   return {
     db: {
-      query: { tiles: table(), goalGroups: table() },
+      query: { tiles: table(), goalGroups: table(), goals: table() },
+      update: jest.fn(),
       transaction: jest.fn(async (cb: (t: typeof tx) => unknown) => cb(tx)),
       __tx: tx,
     },
@@ -49,6 +51,7 @@ const role = {
 }
 const mockDb = db as unknown as {
   query: Record<string, { findFirst: jest.Mock }>
+  update: jest.Mock
   transaction: jest.Mock
   __tx: { insert: jest.Mock; select: jest.Mock }
 }
@@ -331,5 +334,45 @@ describe("single-goal wrappers", () => {
     )
     expect(result.success).toBe(true)
     expect(rowsFor(goals)[0]?.parentGroupId).toBe("group-1")
+  })
+})
+
+describe("metric name check", () => {
+  it("createMetricGoal rejects a metric Wise Old Man does not know", async () => {
+    const result = await createMetricGoal("tile-1", "skill", "Attack", 10)
+    expect(result).toEqual({
+      success: false,
+      error: "Unknown metric: Attack",
+    })
+    expect(mockDb.transaction).not.toHaveBeenCalled()
+  })
+
+  it("createMetricGoal rejects an object prototype key", async () => {
+    const result = await createMetricGoal("tile-1", "skill", "constructor", 10)
+    expect(result.success).toBe(false)
+    expect(mockDb.transaction).not.toHaveBeenCalled()
+  })
+
+  it("updateMetricGoal rejects a metric Wise Old Man does not know", async () => {
+    mockDb.query.goals!.findFirst.mockResolvedValue({
+      tile: { bingo: { eventId: "event-1" } },
+    })
+    const result = await updateMetricGoal("goal-1", "skill", "farmin", 10)
+    expect(result).toEqual({
+      success: false,
+      error: "Unknown metric: farmin",
+    })
+    expect(mockDb.update).not.toHaveBeenCalled()
+  })
+
+  it("updateMetricGoal accepts a known metric", async () => {
+    mockDb.query.goals!.findFirst.mockResolvedValue({
+      tile: { bingo: { eventId: "event-1" } },
+    })
+    mockDb.update.mockReturnValue({
+      set: () => ({ where: async () => undefined }),
+    })
+    const result = await updateMetricGoal("goal-1", "skill", "farming", 10)
+    expect(result).toEqual({ success: true })
   })
 })

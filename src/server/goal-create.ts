@@ -1,4 +1,5 @@
 import { and, eq, isNull, max } from "drizzle-orm"
+import { METRICS, type Metric } from "@wise-old-man/utils"
 import type { db } from "@/server/db"
 import { goalGroups, goals, itemGoals, metricGoals } from "@/server/db/schema"
 import { validateDescription, validateTargetValue } from "@/lib/goal-validation"
@@ -45,6 +46,14 @@ export function metricGoalDescription(
   return description?.trim() || getMetricName(metricName)
 }
 
+/** The tracker sync can only read metrics Wise Old Man knows. */
+export function validateMetricName(metricName: string): string | null {
+  // Not WOM's isMetric: it uses `in`, so "constructor" passes.
+  return METRICS.includes(metricName as Metric)
+    ? null
+    : `Unknown metric: ${metricName}`
+}
+
 /** Returns an error message, or null when the goal can be created. */
 export function validateNewGoal(input: NewGoalInput): string | null {
   const targetError = validateTargetValue(input.targetValue)
@@ -60,7 +69,7 @@ export function validateNewGoal(input: NewGoalInput): string | null {
       if (!input.metricType.trim() || !input.metricName.trim()) {
         return "Please specify a metric"
       }
-      return null
+      return validateMetricName(input.metricName)
   }
 }
 

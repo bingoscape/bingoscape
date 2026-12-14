@@ -1,0 +1,635 @@
+{
+  "id": 168806,
+  "title": "Cat house December 26 Bingo",
+  "type": "team",
+  "startsAt": "2026-12-01T07:00:00.000Z",
+  "endsAt": "2027-01-07T21:00:00.000Z",
+  "groupId": null,
+  "score": 210,
+  "visible": true,
+  "createdAt": "2026-12-03T11:28:39.646Z",
+  "updatedAt": "2026-12-08T20:14:49.078Z",
+  "metric": "overall",
+  "metrics": [
+    {
+      "weight": 1,
+      "metric": "overall",
+      "createdAt": "2026-12-03T11:28:39.646Z"
+    }
+  ],
+  "participantCount": 12,
+  "participations": [
+    {
+      "playerId": 377786,
+      "competitionId": 168806,
+      "teamName": "J's Jingles",
+      "createdAt": "2026-12-03T11:28:39.646Z",
+      "updatedAt": "2026-12-14T08:48:55.106Z",
+      "player": {
+        "id": 377786,
+        "username": "bi0chemistry",
+        "displayName": "Bi0chemistry",
+        "type": "regular",
+        "build": "zerker",
+        "status": "active",
+        "country": null,
+        "patron": false,
+        "exp": 728949479,
+        "ehp": 1308.90727,
+        "ehb": 1281.50312,
+        "ttm": 94.16175999999984,
+        "tt200m": 11703.35613576933,
+        "registeredAt": "2021-09-21T18:40:30.646Z",
+        "updatedAt": "2026-12-14T08:48:54.965Z",
+        "lastChangedAt": "2026-12-14T08:20:55.594Z",
+        "lastImportedAt": "2023-07-03T16:08:46.321Z"
+      },
+      "deltas": [
+        {
+          "metric": "farming",
+          "values": {
+            "gained": 2344090,
+            "start": 52900793,
+            "end": 55244883
+          },
+          "levels": {
+            "gained": 0,
+            "start": 99,
+            "end": 99
+          }
+        }
+      ],
+      "progress": {
+        "start": 52900793,
+        "end": 55244883,
+        "gained": 2344090
+      },
+      "levels": {
+        "start": 99,
+        "end": 99,
+        "gained": 0
+      }
+    },
+    {
+      "playerId": 1000399,
+      "competitionId": 168806,
+      "teamName": "Feliese Navidad",
+      "createdAt": "2026-12-03T11:28:39.646Z",
+      "updatedAt": "2026-12-14T14:39:28.403Z",
+      "player": {
+        "id": 1000399,
+        "username": "sinner died",
+        "displayName": "Sinner Died",
+        "type": "ironman",
+        "build": "main",
+        "status": "active",
+        "country": null,
+        "patron": false,
+        "exp": 311821878,
+        "ehp": 1108.01173,
+        "ehb": 715.0026499999998,
+        "ttm": 745.3370699999996,
+        "tt200m": 19437.66066699797,
+        "registeredAt": "2023-04-30T11:15:58.949Z",
+        "updatedAt": "2026-12-14T14:39:27.912Z",
+        "lastChangedAt": "2026-12-14T07:35:37.465Z",
+        "lastImportedAt": null
+      },
+      "deltas": [
+        {
+          "metric": "farming",
+          "values": {
+            "gained": 1252790,
+            "start": 13704151,
+            "end": 14956941
+          },
+          "levels": {
+            "gained": 0,
+            "start": 99,
+            "end": 99
+          }
+        }
+      ],
+      "progress": {
+        "start": 13704151,
+        "end": 14956941,
+        "gained": 1252790
+      },
+      "levels": {
+        "start": 99,
+        "end": 99,
+        "gained": 0
+      }
+    },
+    {
+      "playerId": 378695,
+      "competitionId": 168806,
+      "teamName": "Feliese Navidad",
+      "createdAt": "2026-12-03T11:28:39.646Z",
+      "updatedAt": "2026-12-14T14:39:29.361Z",
+      "player": {
+        "id": 378695,
+        "username": "cvcu nurse",
+        "displayName": "cvcu nurse",
+        "type": "regular",
+        "build": "main",
+        "status": "active",
+        "country": null,
+        "patron": false,
+        "exp": 302185154,
+        "ehp": 858.9529299999998,
+        "ehb": 98.91091999999999,
+        "ttm": 225.9340100000001,
+        "tt200m": 12153.31047576933,
+        "registeredAt": "2021-09-22T12:55:09.460Z",
+        "updatedAt": "2026-12-14T14:39:29.202Z",
+        "lastChangedAt": "2026-12-13T00:43:17.583Z",
+        "lastImportedAt": null
+      },
+      "deltas": [
+        {
+          "metric": "farming",
+          "values": {
+            "gained": 1236834,
+            "start": 25208818,
+            "end": 26445652
+          },
+          "levels": {
+            "gained": 0,
+            "start": 99,
+            "end": 99
+          }
+        }
+      ],
+      "progress": {
+        "start": 25208818,
+        "end": 26445652,
+        "gained": 1236834
+      },
+      "levels": {
+        "start": 99,
+        "end": 99,
+        "gained": 0
+      }
+    },
+    {
+      "playerId": 202410,
+      "competitionId": 168806,
+      "teamName": "J's Jingles",
+      "createdAt": "2026-12-03T11:28:39.646Z",
+      "updatedAt": "2026-12-14T20:22:59.440Z",
+      "player": {
+        "id": 202410,
+        "username": "grieve r",
+        "displayName": "Grieve r",
+        "type": "regular",
+        "build": "main",
+        "status": "active",
+        "country": null,
+        "patron": false,
+        "exp": 1776992452,
+        "ehp": 3158.90218,
+        "ehb": 2361.24342,
+        "ttm": 0,
+        "tt200m": 9853.361225769331,
+        "registeredAt": "2021-03-21T03:21:46.788Z",
+        "updatedAt": "2026-12-14T20:22:59.311Z",
+        "lastChangedAt": "2026-12-14T15:57:49.871Z",
+        "lastImportedAt": "2023-07-03T18:21:43.209Z"
+      },
+      "deltas": [
+        {
+          "metric": "farming",
+          "values": {
+            "gained": 1198071,
+            "start": 41847049,
+            "end": 43045120
+          },
+          "levels": {
+            "gained": 0,
+            "start": 99,
+            "end": 99
+          }
+        }
+      ],
+      "progress": {
+        "start": 41847049,
+        "end": 43045120,
+        "gained": 1198071
+      },
+      "levels": {
+        "start": 99,
+        "end": 99,
+        "gained": 0
+      }
+    },
+    {
+      "playerId": 1000392,
+      "competitionId": 168806,
+      "teamName": "Feliese Navidad",
+      "createdAt": "2026-12-04T09:42:41.302Z",
+      "updatedAt": "2026-12-14T20:31:57.136Z",
+      "player": {
+        "id": 1000392,
+        "username": "fe amethyst",
+        "displayName": "fe amethyst",
+        "type": "ironman",
+        "build": "main",
+        "status": "active",
+        "country": null,
+        "patron": false,
+        "exp": 296354728,
+        "ehp": 1347.25618,
+        "ehb": 275.21025,
+        "ttm": 601.7970400000002,
+        "tt200m": 19198.41621699797,
+        "registeredAt": "2023-04-30T11:07:43.344Z",
+        "updatedAt": "2026-12-14T20:31:56.624Z",
+        "lastChangedAt": "2026-12-14T20:31:56.624Z",
+        "lastImportedAt": null
+      },
+      "deltas": [
+        {
+          "metric": "farming",
+          "values": {
+            "gained": 1120304,
+            "start": 17624010,
+            "end": 18744314
+          },
+          "levels": {
+            "gained": 0,
+            "start": 99,
+            "end": 99
+          }
+        }
+      ],
+      "progress": {
+        "start": 17624010,
+        "end": 18744314,
+        "gained": 1120304
+      },
+      "levels": {
+        "start": 99,
+        "end": 99,
+        "gained": 0
+      }
+    },
+    {
+      "playerId": 377800,
+      "competitionId": 168806,
+      "teamName": "Feliese Navidad",
+      "createdAt": "2026-12-03T11:28:39.646Z",
+      "updatedAt": "2026-12-14T14:39:29.881Z",
+      "player": {
+        "id": 377800,
+        "username": "biscoffbean",
+        "displayName": "BiscoffBean",
+        "type": "regular",
+        "build": "main",
+        "status": "active",
+        "country": null,
+        "patron": false,
+        "exp": 281206298,
+        "ehp": 604.22224,
+        "ehb": 491.9473700000001,
+        "ttm": 499.75326,
+        "tt200m": 12408.04116576933,
+        "registeredAt": "2021-09-21T18:53:10.137Z",
+        "updatedAt": "2026-12-14T14:39:29.591Z",
+        "lastChangedAt": "2026-12-14T14:39:29.591Z",
+        "lastImportedAt": "2023-06-21T16:30:51.665Z"
+      },
+      "deltas": [
+        {
+          "metric": "farming",
+          "values": {
+            "gained": 974028,
+            "start": 11463571,
+            "end": 12437599
+          },
+          "levels": {
+            "gained": 1,
+            "start": 97,
+            "end": 98
+          }
+        }
+      ],
+      "progress": {
+        "start": 11463571,
+        "end": 12437599,
+        "gained": 974028
+      },
+      "levels": {
+        "start": 97,
+        "end": 98,
+        "gained": 1
+      }
+    },
+    {
+      "playerId": 165079,
+      "competitionId": 168806,
+      "teamName": "J's Jingles",
+      "createdAt": "2026-12-03T11:28:39.646Z",
+      "updatedAt": "2026-12-14T20:22:59.595Z",
+      "player": {
+        "id": 165079,
+        "username": "jring",
+        "displayName": "JRing",
+        "type": "regular",
+        "build": "main",
+        "status": "active",
+        "country": null,
+        "patron": false,
+        "exp": 447107096,
+        "ehp": 1240.47495,
+        "ehb": 514.8517900000002,
+        "ttm": 0,
+        "tt200m": 11771.78845576933,
+        "registeredAt": "2021-02-11T22:22:58.811Z",
+        "updatedAt": "2026-12-14T20:22:59.468Z",
+        "lastChangedAt": "2026-12-14T20:22:59.468Z",
+        "lastImportedAt": null
+      },
+      "deltas": [
+        {
+          "metric": "farming",
+          "values": {
+            "gained": 706137,
+            "start": 16033653,
+            "end": 16739790
+          },
+          "levels": {
+            "gained": 0,
+            "start": 99,
+            "end": 99
+          }
+        }
+      ],
+      "progress": {
+        "start": 16033653,
+        "end": 16739790,
+        "gained": 706137
+      },
+      "levels": {
+        "start": 99,
+        "end": 99,
+        "gained": 0
+      }
+    },
+    {
+      "playerId": 81013,
+      "competitionId": 168806,
+      "teamName": "Feliese Navidad",
+      "createdAt": "2026-12-03T11:28:39.646Z",
+      "updatedAt": "2026-12-14T14:39:31.481Z",
+      "player": {
+        "id": 81013,
+        "username": "qrollop",
+        "displayName": "Qrollop",
+        "type": "regular",
+        "build": "main",
+        "status": "active",
+        "country": null,
+        "patron": false,
+        "exp": 1094489507,
+        "ehp": 2274.81545,
+        "ehb": 906.61878,
+        "ttm": 0,
+        "tt200m": 10737.44795576933,
+        "registeredAt": "2020-11-10T14:11:49.219Z",
+        "updatedAt": "2026-12-14T14:39:31.035Z",
+        "lastChangedAt": "2026-12-14T12:27:53.881Z",
+        "lastImportedAt": "2023-07-10T17:58:28.130Z"
+      },
+      "deltas": [
+        {
+          "metric": "farming",
+          "values": {
+            "gained": 695873,
+            "start": 122544369,
+            "end": 123240242
+          },
+          "levels": {
+            "gained": 0,
+            "start": 99,
+            "end": 99
+          }
+        }
+      ],
+      "progress": {
+        "start": 122544369,
+        "end": 123240242,
+        "gained": 695873
+      },
+      "levels": {
+        "start": 99,
+        "end": 99,
+        "gained": 0
+      }
+    },
+    {
+      "playerId": 667547,
+      "competitionId": 168806,
+      "teamName": "J's Jingles",
+      "createdAt": "2026-12-03T11:28:39.646Z",
+      "updatedAt": "2026-12-14T20:23:00.547Z",
+      "player": {
+        "id": 667547,
+        "username": "mrdr0pbear",
+        "displayName": "mrdr0pbear",
+        "type": "regular",
+        "build": "main",
+        "status": "active",
+        "country": null,
+        "patron": false,
+        "exp": 195854487,
+        "ehp": 423.00575,
+        "ehb": 225.50945,
+        "ttm": 625.5063799999998,
+        "tt200m": 12589.25765576933,
+        "registeredAt": "2022-06-30T04:19:03.160Z",
+        "updatedAt": "2026-12-14T20:23:00.376Z",
+        "lastChangedAt": "2026-12-14T08:48:54.473Z",
+        "lastImportedAt": null
+      },
+      "deltas": [
+        {
+          "metric": "farming",
+          "values": {
+            "gained": 543462,
+            "start": 8801803,
+            "end": 9345265
+          },
+          "levels": {
+            "gained": 0,
+            "start": 95,
+            "end": 95
+          }
+        }
+      ],
+      "progress": {
+        "start": 8801803,
+        "end": 9345265,
+        "gained": 543462
+      },
+      "levels": {
+        "start": 95,
+        "end": 95,
+        "gained": 0
+      }
+    },
+    {
+      "playerId": 3572763,
+      "competitionId": 168806,
+      "teamName": "J's Jingles",
+      "createdAt": "2026-12-08T19:42:55.259Z",
+      "updatedAt": "2026-12-14T20:23:01.242Z",
+      "player": {
+        "id": 3572763,
+        "username": "jhinnysinner",
+        "displayName": "jhinnysinner",
+        "type": "regular",
+        "build": "main",
+        "status": "active",
+        "country": null,
+        "patron": false,
+        "exp": 80420485,
+        "ehp": 271.09176,
+        "ehb": 84.94649000000001,
+        "ttm": 774.8519199999998,
+        "tt200m": 12741.17164576933,
+        "registeredAt": "2026-12-08T19:42:54.989Z",
+        "updatedAt": "2026-12-14T20:23:00.921Z",
+        "lastChangedAt": "2026-12-13T00:50:41.918Z",
+        "lastImportedAt": null
+      },
+      "deltas": [
+        {
+          "metric": "farming",
+          "values": {
+            "gained": 252897,
+            "start": 4309705,
+            "end": 4562602
+          },
+          "levels": {
+            "gained": 1,
+            "start": 87,
+            "end": 88
+          }
+        }
+      ],
+      "progress": {
+        "start": 4309705,
+        "end": 4562602,
+        "gained": 252897
+      },
+      "levels": {
+        "start": 87,
+        "end": 88,
+        "gained": 1
+      }
+    },
+    {
+      "playerId": 698030,
+      "competitionId": 168806,
+      "teamName": "Feliese Navidad",
+      "createdAt": "2026-12-03T11:28:39.646Z",
+      "updatedAt": "2026-12-14T20:31:16.524Z",
+      "player": {
+        "id": 698030,
+        "username": "hazelhorse96",
+        "displayName": "Hazelhorse96",
+        "type": "regular",
+        "build": "main",
+        "status": "active",
+        "country": null,
+        "patron": false,
+        "exp": 596950179,
+        "ehp": 1529.33953,
+        "ehb": 592.19573,
+        "ttm": 0,
+        "tt200m": 11482.92387576933,
+        "registeredAt": "2022-07-29T15:07:38.910Z",
+        "updatedAt": "2026-12-14T20:31:15.954Z",
+        "lastChangedAt": "2026-12-14T20:31:15.954Z",
+        "lastImportedAt": "2023-07-05T16:02:00.107Z"
+      },
+      "deltas": [
+        {
+          "metric": "farming",
+          "values": {
+            "gained": 58936,
+            "start": 20841184,
+            "end": 20900120
+          },
+          "levels": {
+            "gained": 0,
+            "start": 99,
+            "end": 99
+          }
+        }
+      ],
+      "progress": {
+        "start": 20841184,
+        "end": 20900120,
+        "gained": 58936
+      },
+      "levels": {
+        "start": 99,
+        "end": 99,
+        "gained": 0
+      }
+    },
+    {
+      "playerId": 148911,
+      "competitionId": 168806,
+      "teamName": "J's Jingles",
+      "createdAt": "2026-12-03T11:28:39.646Z",
+      "updatedAt": "2026-12-14T20:23:02.121Z",
+      "player": {
+        "id": 148911,
+        "username": "keanucat",
+        "displayName": "KeanuCat",
+        "type": "regular",
+        "build": "main",
+        "status": "active",
+        "country": null,
+        "patron": false,
+        "exp": 1350764273,
+        "ehp": 2262.40871,
+        "ehb": 3210.846870000001,
+        "ttm": 0,
+        "tt200m": 10749.85469576933,
+        "registeredAt": "2021-01-26T21:18:57.569Z",
+        "updatedAt": "2026-12-14T20:23:01.744Z",
+        "lastChangedAt": "2026-12-14T20:23:01.744Z",
+        "lastImportedAt": null
+      },
+      "deltas": [
+        {
+          "metric": "farming",
+          "values": {
+            "gained": 2492,
+            "start": 14602501,
+            "end": 14604993
+          },
+          "levels": {
+            "gained": 0,
+            "start": 99,
+            "end": 99
+          }
+        }
+      ],
+      "progress": {
+        "start": 14602501,
+        "end": 14604993,
+        "gained": 2492
+      },
+      "levels": {
+        "start": 99,
+        "end": 99,
+        "gained": 0
+      }
+    }
+  ]
+}

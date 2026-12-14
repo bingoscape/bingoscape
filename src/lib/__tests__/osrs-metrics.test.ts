@@ -13,7 +13,7 @@ describe("getMetricIds", () => {
       expect.arrayContaining(["zulrah", "vorkath"])
     )
     expect(getMetricIds("activity")).toEqual(
-      expect.arrayContaining(["clue_scrolls_all", "league_points"])
+      expect.arrayContaining(["clue_scrolls_all", "last_man_standing"])
     )
   })
 

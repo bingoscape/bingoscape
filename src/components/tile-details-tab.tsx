@@ -601,6 +601,19 @@ function TileProgress({
           variant: "default",
           duration: 5000,
         })
+        if (result.warnings.length > 0) {
+          toast({
+            title: "Sync warnings",
+            description: (
+              <ul className="list-disc pl-4">
+                {result.warnings.map((warning) => (
+                  <li key={warning}>{warning}</li>
+                ))}
+              </ul>
+            ),
+            duration: 15000,
+          })
+        }
         router.refresh()
       } else {
         update({

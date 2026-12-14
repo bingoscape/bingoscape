@@ -24,6 +24,7 @@ import {
   createWiseOldManCompetition,
   unlinkWiseOldManCompetition,
   syncTrackerProgress,
+  setTrackerTeamLink,
 } from "@/app/actions/tracker"
 import { fetchCompetitionFromWOM } from "@/app/actions/wiseoldman"
 import { getMetricName, getWikiIconUrl } from "@/lib/osrs-metrics"
@@ -39,14 +40,19 @@ import { toast } from "@/hooks/use-toast"
 import { useRouter } from "next/navigation"
 import Image from "next/image"
 import { getOptimizedImageUrl } from "@/lib/utils"
+import type { CompetitionDetailsResponse } from "@wise-old-man/utils"
+import type { Team } from "@/types/model"
 
 interface TrackerSettingsModalProps {
   bingoId: string
   womCompetitionId?: number | null
   womVerificationCode?: string | null
+  teams: Pick<Team, "id" | "name" | "trackerTeamName">[]
   isOpen: boolean
   onClose: () => void
 }
+
+const AUTOMATIC = "__automatic__"
 
 const METRICS = [
   "overall",
@@ -81,6 +87,7 @@ export function TrackerSettingsModal({
   bingoId,
   womCompetitionId,
   womVerificationCode,
+  teams,
   isOpen,
   onClose,
 }: TrackerSettingsModalProps) {
@@ -97,11 +104,7 @@ export function TrackerSettingsModal({
   const [endDate, setEndDate] = useState("")
 
   // Overview state
-  const [stats, setStats] = useState<{
-    participantCount: number
-    metric: string
-    participations: { progress: { gained: number } }[]
-  } | null>(null)
+  const [stats, setStats] = useState<CompetitionDetailsResponse | null>(null)
   // The competition whose stats are fetched, only while the modal is open
   const statsCompetitionId = isOpen && womCompetitionId ? womCompetitionId : null
   const [isLoadingStats, setIsLoadingStats] = useState(
@@ -121,13 +124,7 @@ export function TrackerSettingsModal({
       fetchCompetitionFromWOM(statsCompetitionId)
         .then((result) => {
           if (result.success && result.data) {
-            setStats(
-              result.data as {
-                participantCount: number
-                metric: string
-                participations: { progress: { gained: number } }[]
-              }
-            )
+            setStats(result.data as CompetitionDetailsResponse)
           }
         })
         .finally(() => setIsLoadingStats(false))
@@ -179,6 +176,19 @@ export function TrackerSettingsModal({
           variant: "default",
           duration: 5000,
         })
+        if (result.warnings.length > 0) {
+          toast({
+            title: "Sync warnings",
+            description: (
+              <ul className="list-disc pl-4">
+                {result.warnings.map((warning) => (
+                  <li key={warning}>{warning}</li>
+                ))}
+              </ul>
+            ),
+            duration: 15000,
+          })
+        }
         router.refresh()
       } else {
         update({
@@ -191,6 +201,31 @@ export function TrackerSettingsModal({
       }
     } finally {
       setIsSyncing(false)
+    }
+  }
+
+  const womTeamNames = [
+    ...new Set(
+      stats?.participations.flatMap((p) => (p.teamName ? [p.teamName] : [])) ??
+        []
+    ),
+  ]
+
+  const handleTeamLink = async (teamId: string, value: string) => {
+    const result = await setTrackerTeamLink(
+      bingoId,
+      teamId,
+      value === AUTOMATIC ? null : value
+    )
+    if (result.success) {
+      toast({ title: "Saved", description: "Team link updated." })
+      router.refresh()
+    } else {
+      toast({
+        title: "Error",
+        description: result.error || "Failed to save team link.",
+        variant: "destructive",
+      })
     }
   }
 
@@ -392,6 +427,39 @@ export function TrackerSettingsModal({
                 </p>
               )}
             </div>
+
+            {stats?.type === "team" && (
+              <div className="space-y-2">
+                <h4 className="font-semibold">WOM Teams</h4>
+                {teams.map((team) => (
+                  <div
+                    key={team.id}
+                    className="flex items-center justify-between gap-2"
+                  >
+                    <Label htmlFor={`wom-team-${team.id}`}>{team.name}</Label>
+                    <Select
+                      defaultValue={team.trackerTeamName ?? AUTOMATIC}
+                      onValueChange={(value) => handleTeamLink(team.id, value)}
+                    >
+                      <SelectTrigger
+                        id={`wom-team-${team.id}`}
+                        className="w-[200px]"
+                      >
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value={AUTOMATIC}>Automatic</SelectItem>
+                        {womTeamNames.map((name) => (
+                          <SelectItem key={name} value={name}>
+                            {name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                ))}
+              </div>
+            )}
 
             <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:items-center sm:justify-between">
               <Button

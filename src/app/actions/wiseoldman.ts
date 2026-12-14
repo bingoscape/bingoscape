@@ -1,6 +1,6 @@
 "use server"
 
-import { WOMClient } from "@wise-old-man/utils"
+import { WOMClient, type Metric } from "@wise-old-man/utils"
 import { logger } from "@/lib/logger"
 import { getServerAuthSession } from "@/server/auth"
 import { limitAction } from "@/server/rate-limit"
@@ -225,7 +225,8 @@ export interface FetchWOMCompetitionResult {
  * Fetch competition details from WiseOldMan API
  */
 export async function fetchCompetitionFromWOM(
-  competitionId: number
+  competitionId: number,
+  metrics?: Metric[]
 ): Promise<FetchWOMCompetitionResult> {
   const session = await getServerAuthSession()
   if (!session?.user) {
@@ -234,8 +235,10 @@ export async function fetchCompetitionFromWOM(
   const limited = await limitAction("wiseOldMan", session.user.id)
   if (limited) return limited
   try {
-    const competition =
-      await womClient.competitions.getCompetitionDetails(competitionId)
+    const competition = await womClient.competitions.getCompetitionDetails(
+      competitionId,
+      metrics
+    )
     return {
       success: true,
       data: competition,
