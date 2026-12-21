@@ -1,15 +1,10 @@
 "use server"
 
-import { WOMClient, type Metric } from "@wise-old-man/utils"
+import type { CompetitionDetailsResponse, Metric } from "@wise-old-man/utils"
 import { logger } from "@/lib/logger"
 import { getServerAuthSession } from "@/server/auth"
 import { limitAction } from "@/server/rate-limit"
-
-// Initialize WiseOldMan client with optional API key for higher rate limits
-const womClient = new WOMClient({
-  apiKey: process.env.WISEOLDMAN_API_KEY,
-  userAgent: "Bingoscape/1.0.0",
-})
+import { womClient } from "@/server/wom-client"
 
 export interface WOMPlayerData {
   ehp: number
@@ -217,7 +212,7 @@ export async function updatePlayerOnWOM(
 
 export interface FetchWOMCompetitionResult {
   success: boolean
-  data?: unknown // using unknown or CompetitionDetails type
+  data?: CompetitionDetailsResponse
   error?: string
 }
 

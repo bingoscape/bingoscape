@@ -38,6 +38,14 @@ _Avoid_: User, Account
 **Wise Old Man**:
 The external OSRS group and stat tracking service integrated with Bingoscape.
 
+**Tracker**:
+A Board's link to an external progress tracker whose gains count towards the Board's metric Goals. Today always a Wise Old Man competition.
+_Avoid_: Competition (that word means an Event), WOM link
+
+**Tracker Sync**:
+Pulling a Tracker's gains into Team progress on metric Goals, which can complete Goals and Tiles. Either manual (started by a manager) or scheduled (run by Bingoscape on its own).
+_Avoid_: WOM refresh, Update
+
 **Owner**:
 The Player who owns an Event (`events.creator_id`, always also an `admin` participant) or a Clan (`clans.owner_id`, always an `admin` member). A Player's role is exactly their participant row: the creator is not an implicit admin, they have an admin row. Only the Event owner can delete the Event, grant the admin role and transfer ownership; all other admin permissions belong to every admin. If an Event's creator account no longer exists, its oldest admin acts as the owner. The owner can be neither demoted nor removed; ownership is handed over by an explicit transfer, after which the previous owner remains an admin.
 _Avoid_: Creator (for the permission concept), Host

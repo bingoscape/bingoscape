@@ -12,11 +12,8 @@ import {
   discordWebhooks,
 } from "@/server/db/schema"
 import { fetchCompetitionFromWOM } from "./wiseoldman"
-import {
-  WOMClient,
-  type CompetitionDetailsResponse,
-  type Metric,
-} from "@wise-old-man/utils"
+import type { Metric } from "@wise-old-man/utils"
+import { womClient } from "@/server/wom-client"
 import { logger } from "@/lib/logger"
 import { checkAndAutoCompleteTile } from "@/server/tile-completion"
 import { validateMetricName } from "@/server/goal-create"
@@ -161,7 +158,11 @@ export async function syncTrackerProgress(
         error: womResult.error || "Failed to fetch WOM competition",
       }
     }
-    const womComp = womResult.data as CompetitionDetailsResponse
+    const womComp = womResult.data
+    await db
+      .update(bingos)
+      .set({ womStartsAt: womComp.startsAt, womEndsAt: womComp.endsAt })
+      .where(eq(bingos.id, bingoId))
 
     // 4. Link teams and sum their gains
     const eventTeams = await db.query.teams.findMany({
@@ -472,14 +473,9 @@ export async function createWiseOldManCompetition(
       }
     }
 
-    const womClient = new WOMClient({
-      apiKey: process.env.WISEOLDMAN_API_KEY,
-      userAgent: "Bingoscape/1.0.0",
-    })
-
     const comp = await womClient.competitions.createCompetition({
       title: `${bingo.title} - ${metric}`,
-      metric: metric as import("@wise-old-man/utils").Metric,
+      metric: metric as Metric,
       startsAt: customStartsAt || bingo.event.startDate,
       endsAt: customEndsAt || bingo.event.endDate,
       teams: teamsPayload,
@@ -490,6 +486,8 @@ export async function createWiseOldManCompetition(
       .set({
         womCompetitionId: comp.competition.id,
         womVerificationCode: comp.verificationCode,
+        womStartsAt: comp.competition.startsAt,
+        womEndsAt: comp.competition.endsAt,
       })
       .where(eq(bingos.id, bingoId))
 
@@ -510,7 +508,7 @@ export async function linkWiseOldManCompetition(
 
     // Optionally verify that the competition exists
     const womResult = await fetchCompetitionFromWOM(competitionId)
-    if (!womResult.success) {
+    if (!womResult.success || !womResult.data) {
       return { success: false, error: "Competition not found on WiseOldMan" }
     }
 
@@ -519,6 +517,8 @@ export async function linkWiseOldManCompetition(
       .set({
         womCompetitionId: competitionId,
         womVerificationCode: verificationCode || null,
+        womStartsAt: womResult.data.startsAt,
+        womEndsAt: womResult.data.endsAt,
       })
       .where(eq(bingos.id, bingoId))
 

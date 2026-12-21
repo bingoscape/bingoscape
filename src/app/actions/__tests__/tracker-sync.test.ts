@@ -5,7 +5,12 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { and, eq, inArray } from "drizzle-orm"
 
-import { setTrackerTeamLink, syncTrackerProgress } from "@/app/actions/tracker"
+import {
+  createWiseOldManCompetition,
+  linkWiseOldManCompetition,
+  setTrackerTeamLink,
+  syncTrackerProgress,
+} from "@/app/actions/tracker"
 import { getServerAuthSession } from "@/server/auth"
 import { db } from "@/server/db"
 import {
@@ -24,6 +29,7 @@ import {
 } from "@/server/__tests__/helpers/battleship-fixture"
 
 const mockGetCompetitionDetails = jest.fn()
+const mockCreateCompetition = jest.fn()
 jest.mock("@wise-old-man/utils", () => ({
   ...jest.requireActual("@wise-old-man/utils"),
   // wiseoldman.ts builds its client at import, before this file's consts exist.
@@ -31,6 +37,7 @@ jest.mock("@wise-old-man/utils", () => ({
     competitions: {
       getCompetitionDetails: (...args: unknown[]) =>
         mockGetCompetitionDetails(...args),
+      createCompetition: (...args: unknown[]) => mockCreateCompetition(...args),
     },
   })),
 }))
@@ -55,12 +62,28 @@ jest.mock("@/lib/logger", () => ({
 const session = getServerAuthSession as jest.Mock
 
 /** WOM competition 168806 ("J's Jingles" vs "Feliese Navidad") fetched with `?metrics=farming`. */
-const competition168806 = JSON.parse(
+const competition168806Json = JSON.parse(
   readFileSync(
     join(__dirname, "fixtures/wom-competition-168806-farming.json"),
     "utf8"
   )
 )
+// The WOM client turns the competition's date strings into Dates.
+const competition168806 = {
+  ...competition168806Json,
+  startsAt: new Date(competition168806Json.startsAt),
+  endsAt: new Date(competition168806Json.endsAt),
+}
+const STARTS_AT = new Date("2026-12-01T07:00:00.000Z")
+const ENDS_AT = new Date("2027-01-07T21:00:00.000Z")
+
+async function trackerWindowOf(bingoId: string) {
+  const bingo = await db.query.bingos.findFirst({
+    where: eq(bingos.id, bingoId),
+    columns: { womStartsAt: true, womEndsAt: true },
+  })
+  return bingo && { startsAt: bingo.womStartsAt, endsAt: bingo.womEndsAt }
+}
 
 // Summed by hand (jq) from the fixture's farming deltas.
 const JS_JINGLES_FARMING = 5047149
@@ -170,6 +193,17 @@ describe("syncTrackerProgress", () => {
     expect(
       Object.fromEntries(stored.map((t) => [t.name, t.trackerTeamName]))
     ).toEqual({ "JRING Team": "J's Jingles", "LIESE Team": "Feliese Navidad" })
+  })
+
+  it("stores the competition's start and end from the sync's read", async () => {
+    mockGetCompetitionDetails.mockResolvedValue(competition168806)
+
+    await syncTrackerProgress(fx.bingoId)
+
+    expect(await trackerWindowOf(fx.bingoId)).toEqual({
+      startsAt: STARTS_AT,
+      endsAt: ENDS_AT,
+    })
   })
 
   it("writes nothing and returns the error when the WOM request fails", async () => {
@@ -320,5 +354,47 @@ describe("setTrackerTeamLink", () => {
 
     expect(result).toMatchObject({ success: false, code: "FORBIDDEN" })
     expect(await linkOf(fx.teamAId)).toBeNull()
+  })
+})
+
+describe("linking and creating a Tracker", () => {
+  let fx: BattleshipFixture
+
+  beforeEach(async () => {
+    mockGetCompetitionDetails.mockReset()
+    mockCreateCompetition.mockReset()
+    fx = await createBattleshipFixture({ bingoType: "standard" })
+    session.mockResolvedValue({ user: { id: fx.managerId } })
+  })
+
+  afterEach(async () => {
+    await fx.cleanup()
+  })
+
+  it("stores the competition's start and end when linking", async () => {
+    mockGetCompetitionDetails.mockResolvedValue(competition168806)
+
+    const result = await linkWiseOldManCompetition(fx.bingoId, 168806, "code")
+
+    expect(result).toEqual({ success: true })
+    expect(await trackerWindowOf(fx.bingoId)).toEqual({
+      startsAt: STARTS_AT,
+      endsAt: ENDS_AT,
+    })
+  })
+
+  it("stores the created competition's start and end", async () => {
+    mockCreateCompetition.mockResolvedValue({
+      competition: { id: 999, startsAt: STARTS_AT, endsAt: ENDS_AT },
+      verificationCode: "123-456-789",
+    })
+
+    const result = await createWiseOldManCompetition(fx.bingoId, "farming")
+
+    expect(result).toEqual({ success: true, womCompetitionId: 999 })
+    expect(await trackerWindowOf(fx.bingoId)).toEqual({
+      startsAt: STARTS_AT,
+      endsAt: ENDS_AT,
+    })
   })
 })
