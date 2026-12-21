@@ -271,7 +271,7 @@ export async function runTrackerSync(
         womEndsAt: womComp.endsAt,
         trackerLastSyncedAt: new Date(),
         trackerLastSyncSource: source,
-        trackerSyncError: null,
+        // trackerSyncError stays: only turning scheduled sync back on clears it.
       })
       .where(eq(bingos.id, bingoId))
 

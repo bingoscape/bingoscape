@@ -269,11 +269,16 @@ describe("syncTrackerProgress", () => {
     expect(bingo?.trackerLastSyncedAt?.getTime()).toBeGreaterThanOrEqual(before)
   })
 
-  it("records a manual sync and clears a stored sync error", async () => {
+  // A refresh can stop scheduled sync (rejected code) right before a read that succeeds:
+  // the reason must stay until a manager turns scheduled sync back on.
+  it("records a manual sync and keeps a stored sync error", async () => {
     mockGetCompetitionDetails.mockResolvedValue(competition168806)
     await db
       .update(bingos)
-      .set({ trackerSyncError: "Wise Old Man competition not found" })
+      .set({
+        trackerAutoSync: false,
+        trackerSyncError: "Verification code rejected",
+      })
       .where(eq(bingos.id, fx.bingoId))
 
     expect(await syncTrackerProgress(fx.bingoId)).toMatchObject({
@@ -282,7 +287,8 @@ describe("syncTrackerProgress", () => {
 
     expect(await syncStateOf(fx.bingoId)).toMatchObject({
       trackerLastSyncSource: "manual",
-      trackerSyncError: null,
+      trackerAutoSync: false,
+      trackerSyncError: "Verification code rejected",
     })
   })
 
