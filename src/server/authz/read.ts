@@ -317,7 +317,7 @@ export function keepViewerTeamProgress<T extends { teamId: string }>(
 
 /**
  * Removes the secrets the viewer must not see from a Board row (tracker
- * verification code: managers; codephrase: decision 5). Uses the strict level,
+ * verification code and sync error: managers; codephrase: decision 5). Uses the strict level,
  * so the relaxed mode never leaks them.
  */
 export function redactBoardForViewer<
@@ -325,6 +325,7 @@ export function redactBoardForViewer<
     codephrase: string
     womCompetitionId: number | null
     womVerificationCode: string | null
+    trackerSyncError: string | null
   },
 >(board: T, access: Pick<EventReadAccess, "strictLevel">): T {
   return redactBoardSecrets(board, access.strictLevel, READ_DECISIONS)

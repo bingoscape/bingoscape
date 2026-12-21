@@ -430,10 +430,7 @@ describe("BoardHeader: battleship", () => {
         effectiveTeamId: undefined,
         battleship: info({ started: true }),
       })
-      expect(viewFleets()).toHaveAttribute(
-        "href",
-        "/events/e1/bingos/b1/ships"
-      )
+      expect(viewFleets()).toHaveAttribute("href", "/events/e1/bingos/b1/ships")
     })
 
     it("leaves out a team that is not part of the event", () => {
@@ -442,10 +439,7 @@ describe("BoardHeader: battleship", () => {
         effectiveTeamId: "gone",
         battleship: info({ started: true }),
       })
-      expect(viewFleets()).toHaveAttribute(
-        "href",
-        "/events/e1/bingos/b1/ships"
-      )
+      expect(viewFleets()).toHaveAttribute("href", "/events/e1/bingos/b1/ships")
     })
 
     it("is hidden for people who are not managers", () => {
@@ -481,5 +475,81 @@ describe("BoardHeader: battleship", () => {
       })
       expect(viewFleets()).not.toBeInTheDocument()
     })
+  })
+})
+
+describe("BoardHeader: Tracker Sync status", () => {
+  // Local times, so the exact-time text does not depend on the machine's zone.
+  const now = new Date(2026, 11, 22, 14, 15)
+  const syncedAt = new Date(2026, 11, 22, 14, 8)
+
+  beforeEach(() => {
+    jest.useFakeTimers()
+    jest.setSystemTime(now)
+  })
+  afterEach(() => jest.useRealTimers())
+
+  const linked = (fields: Partial<Bingo>) =>
+    ({ ...bingo, womCompetitionId: 84213, ...fields }) as Bingo
+
+  it("shows when a scheduled sync ran, naming the source and exact time", () => {
+    const board = linked({
+      trackerLastSyncedAt: syncedAt,
+      trackerLastSyncSource: "scheduled",
+    })
+    renderHeader({ activeBingo: board, bingos: [board], isManagement: false })
+    const status = screen.getByRole("button", { name: /^Last synced/ })
+    expect(status).toHaveTextContent("Last synced 7 minutes ago")
+    expect(status).toHaveAccessibleName(
+      "Last synced 7 minutes ago. Scheduled sync from Wise Old Man, 22 Dec 2026, 14:08"
+    )
+  })
+
+  it("names a manual sync as started by a manager", () => {
+    const board = linked({
+      trackerLastSyncedAt: syncedAt,
+      trackerLastSyncSource: "manual",
+    })
+    renderHeader({ activeBingo: board, bingos: [board] })
+    expect(
+      screen.getByRole("button", { name: /^Last synced/ })
+    ).toHaveAccessibleName(
+      "Last synced 7 minutes ago. Manual sync by a manager, 22 Dec 2026, 14:08"
+    )
+  })
+
+  it("says the Board was not synced yet when a Tracker is linked but never synced", () => {
+    const board = linked({ trackerLastSyncedAt: null })
+    renderHeader({ activeBingo: board, bingos: [board], isManagement: false })
+    expect(screen.getByText("Not synced yet")).toBeInTheDocument()
+  })
+
+  it("shows nothing when the Board has no Tracker", () => {
+    renderHeader({ isManagement: false })
+    expect(screen.queryByText(/synced/i)).not.toBeInTheDocument()
+  })
+
+  it("shows managers the stopped-sync chip, which opens Tracker settings", () => {
+    const onTrackerOpenChange = jest.fn()
+    const board = linked({
+      trackerLastSyncedAt: syncedAt,
+      trackerLastSyncSource: "scheduled",
+      trackerSyncError: "Wise Old Man competition not found",
+    })
+    renderHeader({ activeBingo: board, bingos: [board], onTrackerOpenChange })
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Scheduled sync stopped: Wise Old Man competition not found",
+      })
+    )
+    expect(onTrackerOpenChange).toHaveBeenCalledWith(true)
+  })
+
+  it("never shows the stopped-sync chip to players", () => {
+    const board = linked({
+      trackerSyncError: "Wise Old Man competition not found",
+    })
+    renderHeader({ activeBingo: board, bingos: [board], isManagement: false })
+    expect(screen.queryByText(/Scheduled sync stopped/)).not.toBeInTheDocument()
   })
 })

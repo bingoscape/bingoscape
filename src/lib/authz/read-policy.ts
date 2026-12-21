@@ -226,12 +226,13 @@ interface BoardSecrets {
   codephrase: string
   womCompetitionId: number | null
   womVerificationCode: string | null
+  trackerSyncError: string | null
 }
 
 /**
  * Removes what the viewer must not see from a Board row. The tracker
  * verification code lets its holder edit the competition, so it is for
- * managers only; the codephrase follows decision 5. Pass the *strict* level
+ * managers only, like the scheduled Tracker Sync error; the codephrase follows decision 5. Pass the *strict* level
  * (the one `enforce` would give), so the relaxed mode never leaks a secret.
  */
 export function redactBoardSecrets<T extends BoardSecrets>(
@@ -248,5 +249,6 @@ export function redactBoardSecrets<T extends BoardSecrets>(
       : "",
     womCompetitionId: participant ? board.womCompetitionId : null,
     womVerificationCode: manager ? board.womVerificationCode : null,
+    trackerSyncError: manager ? board.trackerSyncError : null,
   }
 }

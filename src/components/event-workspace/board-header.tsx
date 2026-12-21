@@ -2,7 +2,10 @@
 
 import { useId, useState } from "react"
 import Link from "next/link"
+import { format, formatDistanceToNowStrict } from "date-fns"
 import {
+  AlertTriangle,
+  Clock,
   FileJson,
   LayoutGrid,
   Link as LinkIcon,
@@ -11,6 +14,7 @@ import {
   Lock,
   MoreVertical,
   Pencil,
+  RefreshCw,
   Ship,
   Trash2,
 } from "lucide-react"
@@ -26,6 +30,12 @@ import {
 import { Progress } from "@/components/ui/progress"
 import { Spinner } from "@/components/ui/spinner"
 import { Toggle } from "@/components/ui/toggle"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
 import {
   Select,
   SelectContent,
@@ -386,6 +396,17 @@ export function BoardHeader({
             Set up goals
           </button>
         )}
+        <TrackerSyncStatus board={activeBingo} />
+        {isManagement && !readOnly && activeBingo.trackerSyncError && (
+          <button
+            type="button"
+            onClick={() => onTrackerOpenChange(true)}
+            className="border-destructive bg-destructive/15 text-danger hover:bg-destructive/25 focus-visible:ring-ring inline-flex min-h-6 items-center gap-1.5 rounded-sm border px-2 text-xs font-medium focus-visible:ring-2 focus-visible:outline-hidden pointer-coarse:min-h-11"
+          >
+            <AlertTriangle aria-hidden="true" className="h-3.5 w-3.5" />
+            Scheduled sync stopped: {activeBingo.trackerSyncError}
+          </button>
+        )}
         {boardBattleship && !boardBattleship.started && !placeTeamId && (
           <span className="text-muted-foreground flex items-center gap-1 font-medium">
             <Ship aria-hidden="true" className="h-3 w-3" />
@@ -499,6 +520,7 @@ export function BoardHeader({
             womCompetitionId={activeBingo.womCompetitionId}
             womVerificationCode={activeBingo.womVerificationCode}
             teams={teams}
+            sync={activeBingo}
             isOpen={trackerOpen}
             onClose={() => onTrackerOpenChange(false)}
           />
@@ -518,6 +540,61 @@ export function BoardHeader({
         </>
       )}
     </div>
+  )
+}
+
+/** When the Board's Tracker last synced; nothing when it has no Tracker. */
+function TrackerSyncStatus({ board }: { board: Bingo }) {
+  if (!board.trackerLastSyncedAt) {
+    if (!board.womCompetitionId) return null
+    return (
+      <span
+        className="text-muted-foreground inline-flex items-center gap-1"
+        title="Progress syncs from Wise Old Man while the event runs"
+      >
+        <RefreshCw aria-hidden="true" className="h-3 w-3" />
+        Not synced yet
+      </span>
+    )
+  }
+  const syncedAt = new Date(board.trackerLastSyncedAt)
+  const manual = board.trackerLastSyncSource === "manual"
+  const Icon = manual ? RefreshCw : Clock
+  const source = manual
+    ? "Manual sync by a manager"
+    : "Scheduled sync from Wise Old Man"
+  const ago = formatDistanceToNowStrict(syncedAt, { addSuffix: true })
+  const exact = format(syncedAt, "d MMM yyyy, HH:mm")
+  // Relative time and local zone differ between server and browser render.
+  return (
+    <TooltipProvider delayDuration={200}>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <button
+            type="button"
+            aria-label={`Last synced ${ago}. ${source}, ${exact}`}
+            suppressHydrationWarning
+            className="text-muted-foreground focus-visible:ring-ring inline-flex items-center gap-1 rounded-sm focus-visible:ring-2 focus-visible:outline-hidden"
+          >
+            <Icon aria-hidden="true" className="h-3 w-3" />
+            Last synced{" "}
+            <time
+              dateTime={syncedAt.toISOString()}
+              className="text-foreground"
+              suppressHydrationWarning
+            >
+              {ago}
+            </time>
+          </button>
+        </TooltipTrigger>
+        <TooltipContent>
+          <p>{source}</p>
+          <p className="text-muted-foreground text-xs" suppressHydrationWarning>
+            {exact}
+          </p>
+        </TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
   )
 }
 
