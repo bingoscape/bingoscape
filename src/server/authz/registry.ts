@@ -460,6 +460,11 @@ export const POLICY_REGISTRY: Readonly<Record<string, PolicyEntry>> = {
     kind: "secret",
     reason: "Bearer CRON_SECRET, fail closed when unset",
   },
+  [`${R}cron/tracker-sync/route.ts#GET`]: {
+    kind: "secret",
+    reason:
+      "Bearer CRON_SECRET, fail closed when unset; scheduled Tracker Sync of due Boards",
+  },
   [`${R}cron/unlock/route.ts#GET`]: {
     kind: "secret",
     reason: "Bearer CRON_SECRET, fail closed when unset",
