@@ -325,6 +325,8 @@ export const POLICY_REGISTRY: Readonly<Record<string, PolicyEntry>> = {
   [`${A}tracker.ts#linkWiseOldManCompetition`]: perm("board:manage"),
   [`${A}tracker.ts#unlinkWiseOldManCompetition`]: perm("board:manage"),
   [`${A}tracker.ts#setTrackerTeamLink`]: perm("board:manage"),
+  [`${A}tracker.ts#refreshTrackerPlayers`]: perm("board:manage"),
+  [`${A}tracker.ts#setTrackerAutoSync`]: perm("board:manage"),
 
   // --- goals --------------------------------------------------------------
   [`${A}bingo.ts#createGoals`]: perm("board:manage"),

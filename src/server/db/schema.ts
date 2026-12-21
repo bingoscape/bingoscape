@@ -505,7 +505,9 @@ export const bingos = createTable("bingos", {
     withTimezone: true,
   }),
   // 'scheduled' | 'manual', enforced by a CHECK constraint in the migration
-  trackerLastSyncSource: varchar("tracker_last_sync_source", { length: 16 }),
+  trackerLastSyncSource: varchar("tracker_last_sync_source", { length: 16 }).$type<
+    "scheduled" | "manual"
+  >(),
   trackerLastRefreshedAt: timestamp("tracker_last_refreshed_at", {
     mode: "date",
     withTimezone: true,
