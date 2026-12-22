@@ -12,6 +12,7 @@ import {
 } from "@/server/__tests__/helpers/battleship-fixture"
 
 jest.mock("@/server/tracker-sync", () => ({
+  ...jest.requireActual("@/server/tracker-sync"),
   runTrackerSync: jest.fn(),
   runTrackerRefresh: jest.fn(),
 }))

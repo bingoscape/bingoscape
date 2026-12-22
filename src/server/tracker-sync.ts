@@ -35,6 +35,9 @@ import { womClient } from "@/server/wom-client"
 
 export type TrackerSyncSource = "scheduled" | "manual"
 
+/** Gains are still read for a day after the end, for late WOM updates. */
+export const AFTER_END_MS = 24 * 60 * 60 * 1000
+
 /**
  * A failed Tracker Sync or refresh. `retryable`: WOM was down, rate limited or
  * paused (or something unexpected broke), nothing was changed and a later run
@@ -263,6 +266,20 @@ export async function runTrackerSync(
       )
     } catch (error) {
       return womFailure(bingoId, error)
+    }
+    // A Board linked before its dates were stored gets one scheduled read even if its
+    // competition ended long ago: store the dates only, so old Events stay as they are.
+    const now = Date.now()
+    if (
+      source === "scheduled" &&
+      (now < womComp.startsAt.getTime() ||
+        now > womComp.endsAt.getTime() + AFTER_END_MS)
+    ) {
+      await db
+        .update(bingos)
+        .set({ womStartsAt: womComp.startsAt, womEndsAt: womComp.endsAt })
+        .where(eq(bingos.id, bingoId))
+      return { ...result, message: "Competition is not running" }
     }
     await db
       .update(bingos)
