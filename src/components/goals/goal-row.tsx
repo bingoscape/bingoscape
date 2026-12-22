@@ -4,7 +4,7 @@ import { useState } from "react"
 import { Trash2, GripVertical, Pencil } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
-import { ConfirmDeleteDialog } from "./confirm-delete-dialog"
+import { ConfirmDeleteDialog, deleteGoalText } from "./confirm-delete-dialog"
 import { GoalEditForm } from "./goal-edit-form"
 import { GoalRowContent } from "./goal-row-content"
 import type { FlatGoalNode } from "./types"
@@ -145,9 +145,7 @@ export function GoalRow({
       <ConfirmDeleteDialog
         open={confirmingDelete}
         onOpenChange={setConfirmingDelete}
-        title={`Delete "${goalData.description}"?`}
-        description="This removes the goal from the tile, along with any progress teams have recorded for it. This cannot be undone."
-        confirmLabel="Delete goal"
+        {...deleteGoalText(goalData.description)}
         onConfirm={() => onDeleteGoal(node.id)}
       />
     </div>

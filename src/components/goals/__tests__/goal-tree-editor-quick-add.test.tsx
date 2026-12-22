@@ -17,12 +17,9 @@ import { searchFixtureItems } from "./item-fixtures"
 
 jest.mock("@/app/actions/goal-groups", () => ({
   createGoalGroup: jest.fn(),
-  moveGoalToGroup: jest.fn(),
-  moveGroupToGroup: jest.fn(),
   updateGoalGroup: jest.fn(),
   deleteGoalGroup: jest.fn(),
-  reorderItems: jest.fn(),
-  moveMultipleItems: jest.fn(),
+  placeGoalItems: jest.fn(),
 }))
 jest.mock("@/app/actions/bingo", () => ({
   addGoal: jest.fn(),

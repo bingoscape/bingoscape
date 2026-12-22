@@ -37,6 +37,11 @@ export interface CreateGoalsOptions {
   parentGroupId?: string | null
   /** Wrap the new goals in a new group created in the same transaction. */
   group?: { operator: "AND" | "OR" | "SUM"; minRequiredGoals?: number }
+  /**
+   * The id of a single new goal: a new UUID chosen by the client, so that it
+   * can go on with the goal before it is saved.
+   */
+  goalId?: string
 }
 
 export function metricGoalDescription(
@@ -109,7 +114,8 @@ export async function insertGoal(
   tileId: string,
   parentGroupId: string | null,
   orderIndex: number,
-  input: NewGoalInput
+  input: NewGoalInput,
+  id?: string
 ) {
   const description =
     input.type === "generic"
@@ -121,6 +127,7 @@ export async function insertGoal(
   const [goal] = await tx
     .insert(goals)
     .values({
+      ...(id && { id }),
       tileId,
       parentGroupId,
       description,

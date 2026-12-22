@@ -1,11 +1,13 @@
 "use client"
 
 import Image from "next/image"
-import { BarChart2, Package, Target } from "lucide-react"
+import { BarChart2, Package, Skull, Target } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
+import { buildGoalChip } from "@/lib/goal-setup"
 import { formatNumber } from "@/lib/number-input"
 import { METRIC_GOAL_LABEL, getMetricTargetCopy } from "@/lib/osrs-metrics"
 import { cn, getOptimizedImageUrl } from "@/lib/utils"
+import type { GoalNodeData } from "./types"
 
 interface GoalRowContentProps {
   description: string
@@ -73,6 +75,65 @@ export function GoalRowContent({
       <Badge variant="outline" className="shrink-0 text-xs">
         Target: {formatNumber(targetValue)}
       </Badge>
+    </>
+  )
+}
+
+/** The name and amount of a Goal card: "Zulrah" and "50 kills", or "× 2". */
+export function describeGoalCard(goal: GoalNodeData): {
+  label: string
+  target: string
+} {
+  const { label, target } = buildGoalChip({
+    key: goal.id,
+    goalType: goal.goalType,
+    description: goal.description,
+    targetValue: goal.targetValue,
+    metricType: goal.metricGoal?.metricType,
+    metricName: goal.metricGoal?.metricName,
+  })
+  return { label, target: (target ?? "").replace(/^x/, "× ") }
+}
+
+/**
+ * The inside of a one-line Goal card on the Goal canvas: icon, name and amount.
+ * A fragment, like `GoalRowContent`.
+ */
+export function GoalCardContent({ goal }: { goal: GoalNodeData }) {
+  const { label, target } = describeGoalCard(goal)
+  const item = goal.goalType === "item" ? goal.itemGoal : null
+  const metric = goal.goalType === "metric" ? goal.metricGoal : null
+  const MetricIcon = metric?.metricType === "boss" ? Skull : BarChart2
+
+  return (
+    <>
+      <span
+        className={cn(
+          "grid size-7 shrink-0 place-items-center",
+          item && "osrs-slot rounded-sm"
+        )}
+      >
+        {item ? (
+          <Image
+            src={getOptimizedImageUrl(item.imageUrl)}
+            alt=""
+            width={24}
+            height={24}
+            draggable={false}
+            className="size-[22px] object-contain"
+          />
+        ) : metric ? (
+          <MetricIcon aria-hidden="true" className="text-info size-[18px]" />
+        ) : (
+          <Target aria-hidden="true" className="text-success size-[18px]" />
+        )}
+      </span>
+      <span className="min-w-0 flex-1 leading-tight font-medium wrap-anywhere">
+        {label}
+      </span>
+      <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
+        {target}
+      </span>
     </>
   )
 }

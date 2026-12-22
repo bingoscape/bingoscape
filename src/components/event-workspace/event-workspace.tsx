@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/drawer"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { BoardHeader } from "@/components/event-workspace/board-header"
+import { GoalCanvas } from "@/components/goals/goal-canvas"
 import { GoalSetupView } from "@/components/goal-setup/goal-setup-view"
 import { LayoutToolbar } from "@/components/event-workspace/layout-toolbar"
 import { SideRail } from "@/components/event-workspace/side-rail"
@@ -220,6 +221,11 @@ export function EventWorkspace({
     return tile
   }, [params.tile, tiles, isManagement])
 
+  // ?view=canvas shows the selected Tile's Goals; without one, or on a phone
+  // (where the Tile is a drawer over the page), the Board stays.
+  const showCanvas =
+    isManagement && isDesktop && params.view === "canvas" && !!selectedTile
+
   // Hits, misses and sunk ships belong to the viewer's own Team and are only
   // drawn on that Team's view (see `marksForViewedTeam`).
   const battleshipBoard =
@@ -352,9 +358,10 @@ export function EventWorkspace({
   }, [resizable, isDesktop, toggleCollapsed])
 
   // Keyboard: Esc closes the selected Tile (the drawer handles its own Esc).
+  // Not on the Goal canvas, which would close with it.
   const hasSelectedTile = !!selectedTile
   useEffect(() => {
-    if (!hasSelectedTile || !isDesktop) return
+    if (!hasSelectedTile || !isDesktop || showCanvas) return
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return
       if (!shouldHandlePageShortcut(event)) return
@@ -362,7 +369,7 @@ export function EventWorkspace({
     }
     window.addEventListener("keydown", onKeyDown)
     return () => window.removeEventListener("keydown", onKeyDown)
-  }, [hasSelectedTile, isDesktop, selectTile])
+  }, [hasSelectedTile, isDesktop, showCanvas, selectTile])
 
   const refresh = useCallback(() => router.refresh(), [router])
 
@@ -452,6 +459,14 @@ export function EventWorkspace({
         onOpenTrackerSettings={
           isManagement && !readOnly ? () => setTrackerOpen(true) : undefined
         }
+        goalCanvas={
+          mobile
+            ? undefined
+            : {
+                isOpen: showCanvas,
+                onToggle: () => setView(showCanvas ? null : "canvas"),
+              }
+        }
       />
     ) : null
 
@@ -531,7 +546,7 @@ export function EventWorkspace({
               />
             )}
 
-            {editLayout && isManagement && (
+            {editLayout && isManagement && !showCanvas && (
               <LayoutToolbar
                 bingoId={bingo.id}
                 tiles={tiles}
@@ -551,7 +566,16 @@ export function EventWorkspace({
                 isSwitching && "opacity-60"
               )}
             >
-              {setupMode ? (
+              {showCanvas ? (
+                <GoalCanvas
+                  key={selectedTile.id}
+                  tile={selectedTile}
+                  onBack={() => setView(null)}
+                  onRefresh={workspace.refresh}
+                  womLinked={bingo.womCompetitionId != null}
+                  onOpenTrackerSettings={() => setTrackerOpen(true)}
+                />
+              ) : setupMode ? (
                 <GoalSetupView
                   key={bingo.id}
                   bingoId={bingo.id}

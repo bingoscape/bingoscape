@@ -69,13 +69,14 @@ export function makeGroup(
   logicalOperator: "AND" | "OR" | "SUM",
   minRequiredGoals: number,
   parentGroupId: string | null = null,
-  orderIndex = 0
+  orderIndex = 0,
+  name: string | null = null
 ) {
   return {
     id,
     tileId,
     parentGroupId,
-    name: null,
+    name,
     logicalOperator,
     minRequiredGoals,
     orderIndex,

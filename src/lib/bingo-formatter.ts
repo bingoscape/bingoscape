@@ -14,6 +14,7 @@ import { loadEventActor } from "@/server/authz/actor"
 import { applyBlindBoard, isBlindBoard } from "@/server/blind-board"
 import { getBattleshipTeamSummary } from "@/server/battleship"
 import { mapStatus } from "@/lib/statusMapping"
+import { childrenOf } from "@/lib/goal-tree"
 import { keyToProxyUrl, parseWikiImageUrl } from "@/lib/osrs-image"
 import {
   getTierEarnedXp,
@@ -550,16 +551,13 @@ export async function buildGoalTreeForAPI(
     }
 
     // Build tree structure recursively
-    const buildTree = (parentId: string | null): GoalTreeNode[] => {
-      const nodes: GoalTreeNode[] = []
+    const buildTree = (parentId: string | null): GoalTreeNode[] =>
+      childrenOf(allGroups, allGoals, parentId).map((child) => {
+        if (child.type === "goal") {
+          return formatGoalNode(child.row, teamProgressMap, teamId !== null)
+        }
 
-      // Add groups at this level
-      const childGroups = allGroups
-        .filter((g) => g.parentGroupId === parentId)
-        .sort((a, b) => a.orderIndex - b.orderIndex)
-
-      for (const group of childGroups) {
-        const children = buildTree(group.id)
+        const group = child.row
         const groupNode: GroupNode = {
           type: "group",
           id: group.id,
@@ -567,7 +565,7 @@ export async function buildGoalTreeForAPI(
           name: group.name,
           logicalOperator: group.logicalOperator,
           minRequiredGoals: group.minRequiredGoals,
-          children,
+          children: buildTree(group.id),
         }
 
         // Calculate group progress if team provided
@@ -579,25 +577,8 @@ export async function buildGoalTreeForAPI(
           )
         }
 
-        nodes.push(groupNode)
-      }
-
-      // Add goals at this level
-      const childGoals = allGoals
-        .filter((g) => g.parentGroupId === parentId)
-        .sort((a, b) => a.orderIndex - b.orderIndex)
-
-      for (const goal of childGoals) {
-        const goalNode: GoalNode = formatGoalNode(
-          goal,
-          teamProgressMap,
-          teamId !== null
-        )
-        nodes.push(goalNode)
-      }
-
-      return nodes
-    }
+        return groupNode
+      })
 
     return buildTree(null)
   } catch (error) {

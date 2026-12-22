@@ -11,9 +11,8 @@ import {
   createGoalGroup,
   deleteGoalGroup,
   getGoalTree,
-  moveGoalToGroup,
-  moveMultipleItems,
-  reorderItems,
+  groupGoalItems,
+  placeGoalItems,
   updateGoalGroup,
 } from "@/app/actions/goal-groups"
 
@@ -40,6 +39,8 @@ jest.mock("@/lib/logger", () => ({
 jest.mock("@/server/db", () => {
   const table = () => ({ findFirst: jest.fn(), findMany: jest.fn() })
   const tx = {
+    // `max(order_index)` of a parent without children.
+    select: () => ({ from: () => ({ where: async () => [{ value: null }] }) }),
     insert: jest.fn(),
     update: jest.fn(),
     delete: jest.fn(),
@@ -167,25 +168,16 @@ describe.each([["participant"], [null]])(
       expectNoWrites()
     })
 
-    it("moveGoalToGroup is rejected", async () => {
-      const result = await moveGoalToGroup("goal-1", "group-1")
+    it("placeGoalItems is rejected", async () => {
+      const result = await placeGoalItems("tile-1", ["goal-1"], {
+        parentId: "group-1",
+      })
       expect(result.success).toBe(false)
       expectNoWrites()
     })
 
-    it("reorderItems is rejected", async () => {
-      const result = await reorderItems([
-        { id: "goal-1", type: "goal", orderIndex: 0 },
-      ])
-      expect(result.success).toBe(false)
-      expectNoWrites()
-    })
-
-    it("moveMultipleItems is rejected", async () => {
-      const result = await moveMultipleItems(
-        [{ id: "goal-1", type: "goal" }],
-        "group-1"
-      )
+    it("groupGoalItems is rejected", async () => {
+      const result = await groupGoalItems("tile-1", ["goal-1", "goal-2"])
       expect(result.success).toBe(false)
       expectNoWrites()
     })
@@ -224,14 +216,6 @@ describe.each([["admin"], ["management"]])(
     it("createGoalGroup succeeds", async () => {
       const result = await createGoalGroup("tile-1", "OR")
       expect(result.success).toBe(true)
-    })
-
-    it("moveGoalToGroup refuses a target group from another Event", async () => {
-      q.goals!.findFirst.mockResolvedValue(goalInEvent("event-1"))
-      q.goalGroups!.findFirst.mockResolvedValue(goalInEvent("event-2"))
-      const result = await moveGoalToGroup("goal-1", "group-from-event-2")
-      expect(result.success).toBe(false)
-      expect(mockDb.transaction).not.toHaveBeenCalled()
     })
   }
 )

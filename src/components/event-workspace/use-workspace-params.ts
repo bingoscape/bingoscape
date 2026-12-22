@@ -7,8 +7,11 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation"
 export const PANEL_TABS = ["tile", "teams", "prize", "info"] as const
 export type PanelTab = (typeof PANEL_TABS)[number]
 
-/** Alternative views of the Board area; the Board itself is the default (no param). */
-export const WORKSPACE_VIEWS = ["goals"] as const
+/**
+ * Alternative views of the Board area; the Board itself is the default (no
+ * param). "canvas" shows the Goals of the selected Tile (`?tile=`).
+ */
+export const WORKSPACE_VIEWS = ["goals", "canvas"] as const
 export type WorkspaceView = (typeof WORKSPACE_VIEWS)[number]
 
 export interface WorkspaceParams {
@@ -22,7 +25,7 @@ export interface WorkspaceParams {
   teamId: string | null
   /** Active Board filter (`?filter=`). */
   filter: TileFilter | null
-  /** Alternative view of the Board area (`?view=goals`), null means the Board. */
+  /** Alternative view of the Board area (`?view=goals|canvas`), null means the Board. */
   view: WorkspaceView | null
 }
 
@@ -104,8 +107,9 @@ interface ParamReaderWithToString extends ParamReader {
  *   Tile. Switching between Tiles replaces the entry, so one Back always
  *   clears the selection. Next.js syncs `useSearchParams` with native
  *   pushState/replaceState, so no server round trip happens.
- * - `view` (the goal setup view) also uses pushState, so Back returns to the
- *   Board.
+ * - `view` (goal setup, Goal canvas) also uses pushState, so Back returns to
+ *   the Board. The canvas belongs to the selected Tile, so clearing the
+ *   selection closes it.
  * - `board` / `teamId` change what the server renders (Board data, "view as"
  *   Team), so they use `router.replace(..., { scroll: false })`.
  */
@@ -127,11 +131,16 @@ export function useWorkspaceParams() {
     [pathname, searchParams]
   )
 
+  // The canvas shows the selected Tile, so it goes when the selection does.
+  const viewWithoutTile = params.view === "canvas" ? null : params.view
+
   const selectTile = useCallback(
     (tileId: string | null) => {
       if (tileId === params.tile) return
       const url = urlFor(
-        tileId === null ? { tile: null } : { tile: tileId, panel: "tile" }
+        tileId === null
+          ? { tile: null, view: viewWithoutTile }
+          : { tile: tileId, panel: "tile" }
       )
       if (tileId !== null && params.tile === null) {
         window.history.pushState(null, "", url)
@@ -139,7 +148,7 @@ export function useWorkspaceParams() {
         window.history.replaceState(null, "", url)
       }
     },
-    [params.tile, urlFor]
+    [params.tile, viewWithoutTile, urlFor]
   )
 
   const setPanel = useCallback(
@@ -170,12 +179,18 @@ export function useWorkspaceParams() {
     (boardId: string) => {
       // A Tile belongs to one Board: switching Boards clears the selection.
       startTransition(() => {
-        router.replace(urlFor({ board: boardId, tile: null, panel: "tile" }), {
-          scroll: false,
-        })
+        router.replace(
+          urlFor({
+            board: boardId,
+            tile: null,
+            panel: "tile",
+            view: viewWithoutTile,
+          }),
+          { scroll: false }
+        )
       })
     },
-    [router, urlFor]
+    [router, urlFor, viewWithoutTile]
   )
 
   const setTeamId = useCallback(

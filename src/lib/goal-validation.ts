@@ -42,6 +42,16 @@ export function validateTargetValue(value: unknown): string | null {
   return null
 }
 
+/**
+ * Returns an error message, or null when a group may have this minimum number
+ * of Goals (OR) or target (SUM).
+ */
+export function validateGroupNumber(value: unknown): string | null {
+  return validateTargetValue(value) === null
+    ? null
+    : `Enter a whole number from 1 to ${MAX_GOAL_TARGET.toLocaleString("en-US")}`
+}
+
 /** Returns an error message, or null when the description is acceptable. */
 export function validateDescription(value: unknown): string | null {
   if (typeof value !== "string" || value.trim() === "") {

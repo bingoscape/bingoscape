@@ -1,5 +1,6 @@
 "use client"
 
+import type { ComponentPropsWithoutRef } from "react"
 import { CheckCheck, Plus, Shuffle } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import {
@@ -16,22 +17,37 @@ interface GroupOperatorControlProps {
   /** Editors get a select, everyone else a read-only badge. */
   hasSufficientRights: boolean
   onChange: (operator: GroupOperator) => void
+  /** Pass both to control whether the select is open. */
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
+  /** Extra props for the button of the select. */
+  triggerProps?: ComponentPropsWithoutRef<typeof SelectTrigger> &
+    Record<`data-${string}`, string>
 }
 
 export function GroupOperatorControl({
   operator,
   hasSufficientRights,
   onChange,
+  open,
+  onOpenChange,
+  triggerProps,
 }: GroupOperatorControlProps) {
   if (hasSufficientRights) {
     return (
       <Select
         value={operator}
         onValueChange={(v) => onChange(v as GroupOperator)}
+        open={open}
+        onOpenChange={onOpenChange}
       >
         <SelectTrigger
           aria-label={`Group logic: ${operator}`}
-          className="h-7 w-auto min-w-[70px] gap-1.5 px-2 pointer-coarse:min-h-11 [&>span]:hidden"
+          {...triggerProps}
+          className={cn(
+            "h-7 w-auto min-w-[70px] gap-1.5 px-2 pointer-coarse:min-h-11 [&>span]:hidden",
+            triggerProps?.className
+          )}
         >
           <div className="flex items-center gap-1 text-[10px] font-medium">
             {operator === "AND" && <><CheckCheck className="h-3 w-3 text-info" /> AND</>}

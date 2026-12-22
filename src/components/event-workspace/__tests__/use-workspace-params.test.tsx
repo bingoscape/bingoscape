@@ -44,6 +44,12 @@ describe("parseWorkspaceParams", () => {
     expect(parseWorkspaceParams(new URLSearchParams("view=")).view).toBeNull()
   })
 
+  it("reads the Goal canvas view", () => {
+    expect(
+      parseWorkspaceParams(new URLSearchParams("view=canvas&tile=t1")).view
+    ).toBe("canvas")
+  })
+
   it("reads a known filter and ignores unknown ones", () => {
     expect(
       parseWorkspaceParams(new URLSearchParams("filter=attention")).filter
@@ -170,6 +176,31 @@ describe("useWorkspaceParams", () => {
       "",
       `${PATH}?view=goals&tile=t1`
     )
+  })
+
+  it("selecting another Tile keeps the Goal canvas, so it shows that Tile", () => {
+    mockUrl("tile=t1&view=canvas")
+    const { result } = renderHook(() => useWorkspaceParams())
+    act(() => result.current.selectTile("t2"))
+    expect(replaceState).toHaveBeenCalledWith(
+      null,
+      "",
+      `${PATH}?tile=t2&view=canvas`
+    )
+  })
+
+  it("closing the Tile also closes its Goal canvas", () => {
+    mockUrl("board=b1&tile=t1&view=canvas")
+    const { result } = renderHook(() => useWorkspaceParams())
+    act(() => result.current.selectTile(null))
+    expect(replaceState).toHaveBeenCalledWith(null, "", `${PATH}?board=b1`)
+  })
+
+  it("switching Board closes the Goal canvas", () => {
+    mockUrl("board=b1&tile=t1&view=canvas")
+    const { result } = renderHook(() => useWorkspaceParams())
+    act(() => result.current.setBoard("b2"))
+    expect(replace).toHaveBeenCalledWith(`${PATH}?board=b2`, { scroll: false })
   })
 
   it("switching Board keeps the goal setup view", () => {

@@ -624,7 +624,10 @@ export async function createGoals(
       }
     }
 
-    const { group } = options
+    const { group, goalId } = options
+    if (goalId !== undefined && inputs.length > 1) {
+      return { success: false as const, error: "Only one goal can have an id" }
+    }
     if (group) {
       const min = group.minRequiredGoals ?? 1
       if (
@@ -673,7 +676,14 @@ export async function createGoals(
       const results = []
       for (const [index, input] of inputs.entries()) {
         results.push(
-          await insertGoal(tx, tileId, containerId, startIndex + index, input)
+          await insertGoal(
+            tx,
+            tileId,
+            containerId,
+            startIndex + index,
+            input,
+            goalId
+          )
         )
       }
       return { groupId: group ? containerId : null, results }

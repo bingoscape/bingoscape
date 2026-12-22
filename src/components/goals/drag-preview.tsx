@@ -10,7 +10,7 @@ interface DragPreviewProps {
 
 export function DragPreview({ isGroup, selectedCount }: DragPreviewProps) {
   return (
-    <div className="relative -top-16 max-w-32 rounded-lg border border-border bg-card p-3 opacity-90 shadow-lg 5xl:left-[-12vw]">
+    <div className="relative max-w-32 rounded-lg border border-border bg-card p-3 opacity-90 shadow-lg">
       <div className="flex items-center gap-2 text-sm font-medium">
         {isGroup ? (
           <>

@@ -156,6 +156,7 @@ Workflows are in `.github/workflows/`; details in `docs/GITHUB-ACTIONS.md`, GitH
 - Use `nanoid()` for ID generation
 - Images stored in `public/uploads/` with absolute paths in DB
 - **Do not store wiki images in `public/uploads`.** OSRS Wiki images live in their own cache volume (`OSRS_IMAGE_CACHE_DIR`, table `osrs_image_cache`) and are served by `/api/osrs-image/...`. The uploads route applies a submission-image access policy that would 404 them. Render wiki URLs through `getOptimizedImageUrl` / `toProxyUrl` and never hotlink them in new components. See `docs/OSRS-IMAGE-CACHE.md`
+- Goals and groups of a Tile share one mixed order: read them through `childrenOf` / `buildGoalTree` (`src/lib/goal-tree.ts`) and never sort them again. Before changing the Goal canvas, read `docs/GOAL-CANVAS.md`
 - Console removed in production builds
 
 ## Agent skills
