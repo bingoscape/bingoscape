@@ -83,6 +83,13 @@ _Avoid_: Group, Guild
 The specific requirement(s) needed to complete a Tile (e.g., obtaining an item, gaining XP). Goals can be grouped logically (AND/OR/SUM).
 _Avoid_: Requirement, Objective
 
+**Goal tree**:
+All Goals and groups of one Tile. The Goals and groups under one parent (a group, or the top level) share **one mixed order**, so a group can stand between two Goals. Every view, export and API shows that order. The top level is an implicit AND.
+
+**Goal canvas**:
+An optional view of one Tile's Goal tree for people who manage the Board: nested boxes on a surface that pans and zooms, in place of the Board. It edits the same tree as the list in the Goals tab and stores nothing of its own, no positions either. See `docs/GOAL-CANVAS.md`.
+_Avoid_: Flowchart, Whiteboard, Diagram
+
 **Prize Pool**:
 The total OSRS GP available to be won in an Event, combining the base amount, Buy-Ins, and Donations.
 

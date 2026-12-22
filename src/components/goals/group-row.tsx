@@ -19,7 +19,7 @@ import { Input } from "@/components/ui/input"
 import { toast } from "@/hooks/use-toast"
 import { updateGoalGroup } from "@/app/actions/goal-groups"
 import { cn } from "@/lib/utils"
-import { ConfirmDeleteDialog } from "./confirm-delete-dialog"
+import { ConfirmDeleteDialog, deleteGroupText } from "./confirm-delete-dialog"
 import { GroupOperatorControl } from "./group-operator-control"
 import type { FlatGroupNode, GroupOperator } from "./types"
 import { useSortableNode } from "./use-sortable-node"
@@ -446,9 +446,7 @@ export function GroupRow({
       <ConfirmDeleteDialog
         open={confirmingDelete}
         onOpenChange={setConfirmingDelete}
-        title={`Delete group "${groupData.name || "Group"}"?`}
-        description="Only the group is deleted. The goals and groups inside it are kept and move up to the level above."
-        confirmLabel="Delete group"
+        {...deleteGroupText(groupData.name)}
         onConfirm={() => onDeleteGroup(node.id)}
       />
     </div>

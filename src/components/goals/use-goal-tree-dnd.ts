@@ -9,17 +9,41 @@ import {
   type DragEndEvent,
   type DragStartEvent,
 } from "@dnd-kit/core"
-import { arrayMove, sortableKeyboardCoordinates } from "@dnd-kit/sortable"
+import { sortableKeyboardCoordinates } from "@dnd-kit/sortable"
 import { toast } from "@/hooks/use-toast"
-import {
-  moveGoalToGroup,
-  moveGroupToGroup,
-  reorderItems,
-  moveMultipleItems,
-} from "@/app/actions/goal-groups"
+import { placeGoalItems } from "@/app/actions/goal-groups"
 import type { FlatNode } from "./types"
 
+/** The place in the tree of an item dropped on another row. */
+function findListDrop(
+  flatTree: FlatNode[],
+  activeId: string,
+  over: FlatNode,
+  movedIds: string[]
+): { parentId: string | null; index?: number } {
+  if (over.type === "group") {
+    const isOpen = flatTree.some((n) => n.parentId === over.id)
+    // The first row of an open group; a closed one takes it at the end.
+    return { parentId: over.id, index: isOpen ? 0 : undefined }
+  }
+
+  // An item dragged down lands below the row it is dropped on and one dragged up
+  // lands above it, so every place can be reached.
+  const draggedDown =
+    flatTree.findIndex((n) => n.id === activeId) < flatTree.indexOf(over)
+  const siblings = flatTree.filter((n) => n.parentId === over.parentId)
+  const before = siblings.slice(
+    0,
+    siblings.indexOf(over) + (draggedDown ? 1 : 0)
+  )
+  return {
+    parentId: over.parentId,
+    index: before.filter((n) => !movedIds.includes(n.id)).length,
+  }
+}
+
 interface UseGoalTreeDndOptions {
+  tileId: string
   flatTree: FlatNode[]
   selectedNodes: Set<string>
   setSelectedNodes: Dispatch<SetStateAction<Set<string>>>
@@ -28,6 +52,7 @@ interface UseGoalTreeDndOptions {
 
 /** dnd-kit sensors and drag handlers for reordering and nesting Goals and groups. */
 export function useGoalTreeDnd({
+  tileId,
   flatTree,
   selectedNodes,
   setSelectedNodes,
@@ -63,106 +88,46 @@ export function useGoalTreeDnd({
 
     if (!activeNode || !overNode) return
 
-    // Determine the target parent:
-    // If dropping on a group, make that group the parent
-    // If dropping on a goal, use that goal's parent
-    const targetParentId =
-      overNode.type === "group" ? overNode.id : overNode.parentId
+    const isMultiMove = selectedNodes.has(activeNode.id)
+    const movedIds = isMultiMove ? [...selectedNodes] : [activeNode.id]
+    const target = findListDrop(flatTree, activeNode.id, overNode, movedIds)
 
-    // Check if we're moving multiple items
-    const isMultiMove =
-      selectedNodes.size > 0 && selectedNodes.has(active.id as string)
-
-    if (isMultiMove) {
-      // Moving multiple selected items
-      const itemsToMove = Array.from(selectedNodes).map((nodeId) => {
-        const node = flatTree.find((n) => n.id === nodeId)
-        return {
-          id: nodeId,
-          type: node?.type || ("goal" as "goal" | "group"),
-        }
-      })
-
-      const result = await moveMultipleItems(itemsToMove, targetParentId)
-
-      if (result.success) {
-        if (
-          "failedCount" in result &&
-          result.failedCount &&
-          result.failedCount > 0
-        ) {
-          toast({
-            title: "Partially completed",
-            description: `Moved ${result.movedCount} item${result.movedCount !== 1 ? "s" : ""}, ${result.failedCount} failed.`,
-            variant: "default",
-          })
-        } else {
-          toast({
-            title: "Items moved",
-            description: `Successfully moved ${result.movedCount} item${result.movedCount !== 1 ? "s" : ""}.`,
-          })
-        }
-        setSelectedNodes(new Set()) // Clear selection after move
-      } else {
+    try {
+      const result = await placeGoalItems(tileId, movedIds, target)
+      if (!result.success) {
         toast({
           title: "Error",
           description: result.error || "Failed to move items",
           variant: "destructive",
         })
+      } else if (isMultiMove) {
+        toast({
+          title: "Items moved",
+          description: `Successfully moved ${movedIds.length} item${movedIds.length !== 1 ? "s" : ""}.`,
+        })
+        setSelectedNodes(new Set()) // Clear selection after move
+      } else if (activeNode.parentId !== target.parentId) {
+        toast(
+          activeNode.type === "goal"
+            ? {
+                title: "Goal moved",
+                description: "Goal has been moved successfully.",
+              }
+            : {
+                title: "Group moved",
+                description: "Group has been moved successfully.",
+              }
+        )
       }
-      onRefresh()
-      return
+    } catch (error) {
+      console.error("Error moving items:", error)
+      toast({
+        title: "Error",
+        description: "Failed to move items",
+        variant: "destructive",
+      })
     }
-
-    // Single item move (original logic)
-    // Moving to same parent - just reorder
-    if (activeNode.parentId === targetParentId) {
-      const siblings = flatTree.filter((n) => n.parentId === targetParentId)
-      const oldIndex = siblings.findIndex((n) => n.id === active.id)
-      const newIndex = siblings.findIndex((n) => n.id === over.id)
-
-      const newOrder = arrayMove(siblings, oldIndex, newIndex)
-      const updates = newOrder.map((node, index) => ({
-        id: node.id,
-        type: node.type,
-        orderIndex: index,
-      }))
-
-      await reorderItems(updates)
-      onRefresh()
-    } else {
-      // Moving to different parent
-      if (activeNode.type === "goal") {
-        const result = await moveGoalToGroup(activeNode.id, targetParentId)
-        if (result.success) {
-          toast({
-            title: "Goal moved",
-            description: "Goal has been moved to the group successfully.",
-          })
-        } else {
-          toast({
-            title: "Error",
-            description: result.error || "Failed to move goal",
-            variant: "destructive",
-          })
-        }
-      } else {
-        const result = await moveGroupToGroup(activeNode.id, targetParentId)
-        if (result.success) {
-          toast({
-            title: "Group moved",
-            description: "Group has been moved successfully.",
-          })
-        } else {
-          toast({
-            title: "Error",
-            description: result.error || "Failed to move group",
-            variant: "destructive",
-          })
-        }
-      }
-      onRefresh()
-    }
+    onRefresh()
   }
 
   return { sensors, activeId, handleDragStart, handleDragEnd }

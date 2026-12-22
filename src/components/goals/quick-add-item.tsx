@@ -180,6 +180,7 @@ export function QuickAddItem({ onAdd, announce }: QuickAddFormProps) {
                 setHinting(false)
               }}
               placeholder="Search items..."
+              data-escape-clears=""
               autoComplete="off"
               enterKeyHint="done"
               className="h-9 pointer-coarse:h-11"

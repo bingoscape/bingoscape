@@ -14,7 +14,7 @@ import {
   isTypingTarget,
 } from "@/components/event-workspace/keyboard"
 
-interface Shortcut {
+export interface Shortcut {
   keys: string[]
   label: string
 }
@@ -43,6 +43,23 @@ export function getShortcuts({
       : []),
     { keys: ["Ctrl/⌘", "/"], label: "Show this list" },
   ]
+}
+
+export function ShortcutList({ shortcuts }: { shortcuts: Shortcut[] }) {
+  return (
+    <dl className="flex flex-col gap-2 text-sm">
+      {shortcuts.map(({ keys, label }) => (
+        <div key={label} className="flex items-center justify-between gap-3">
+          <dt className="text-muted-foreground">{label}</dt>
+          <dd className="flex shrink-0 gap-1">
+            {keys.map((key) => (
+              <Kbd key={key}>{key}</Kbd>
+            ))}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  )
 }
 
 /** Keyboard shortcut cheat sheet; also opens with Ctrl/Cmd+/. */
@@ -79,21 +96,7 @@ export function ShortcutsHelp(props: ShortcutsHelpProps) {
         <h3 className="osrs-heading text-foreground mb-2 text-sm">
           Keyboard shortcuts
         </h3>
-        <dl className="flex flex-col gap-2 text-sm">
-          {getShortcuts(props).map(({ keys, label }) => (
-            <div
-              key={label}
-              className="flex items-center justify-between gap-3"
-            >
-              <dt className="text-muted-foreground">{label}</dt>
-              <dd className="flex shrink-0 gap-1">
-                {keys.map((key) => (
-                  <Kbd key={key}>{key}</Kbd>
-                ))}
-              </dd>
-            </div>
-          ))}
-        </dl>
+        <ShortcutList shortcuts={getShortcuts(props)} />
       </PopoverContent>
     </Popover>
   )

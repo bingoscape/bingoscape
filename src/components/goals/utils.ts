@@ -58,3 +58,23 @@ export function resolveItemId(item: OsrsItem): number {
 export function itemKey(item: OsrsItem): string {
   return `${resolveItemId(item)}-${item.name}`
 }
+
+/**
+ * `onEscapeKeyDown` of a drawer or popover with Goal forms: keeps it open when
+ * Escape is for something in it, so that nothing typed or picked is lost.
+ */
+export function leaveEscapeToField(event: KeyboardEvent) {
+  const { target } = event
+  // A search field with text clears the text itself.
+  if (
+    target instanceof HTMLInputElement &&
+    target.hasAttribute("data-escape-clears") &&
+    target.value !== ""
+  ) {
+    event.preventDefault()
+  }
+  // Panels that step back on Escape mark themselves.
+  if (target instanceof Element && target.closest("[data-escape-guard]")) {
+    event.preventDefault()
+  }
+}

@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test"
 import { db } from "../../src/server/db"
 import {
+  authAccounts,
   bingos,
   eventParticipants,
   events,
@@ -37,13 +38,21 @@ export interface SeededEvent {
 /** Creates a user that can sign in with the credentials form. */
 export async function createUser(username: string): Promise<string> {
   const userId = crypto.randomUUID()
+  const password = await hashPassword("password123")
   await db.insert(users).values({
     id: userId,
     name: `User ${username}`,
     email: `${username}@example.com`,
     username,
     runescapeName: username,
-    password: await hashPassword("password123"),
+    password,
+  })
+  // Better Auth signs in against the credential account, not users.password.
+  await db.insert(authAccounts).values({
+    userId,
+    providerId: "credential",
+    accountId: userId,
+    password,
   })
   return userId
 }

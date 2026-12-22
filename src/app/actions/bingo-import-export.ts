@@ -31,6 +31,7 @@ import {
 } from "@/lib/bingo-template-schema"
 import type { ExportedBingo } from "@/lib/bingo-template-schema"
 import generateOSRSCodePhrase from "@/lib/codephraseGenerator"
+import { compareRows } from "@/lib/goal-tree"
 import { UserFacingError } from "@/lib/user-facing-error"
 
 /**
@@ -130,7 +131,7 @@ export async function exportBingoBoard(
         isHidden: tile.isHidden,
         tier: tile.tier,
         goalGroups:
-          tile.goalGroups?.map((group) => ({
+          tile.goalGroups?.sort(compareRows).map((group) => ({
             localId: groupIdMap.get(group.id)!,
             parentLocalId: group.parentGroupId
               ? groupIdMap.get(group.parentGroupId)
@@ -141,7 +142,7 @@ export async function exportBingoBoard(
             orderIndex: group.orderIndex,
           })) || [],
         goals:
-          tile.goals?.map((goal) => ({
+          tile.goals?.sort(compareRows).map((goal) => ({
             localId: goalIdMap.get(goal.id)!,
             parentLocalId: goal.parentGroupId
               ? groupIdMap.get(goal.parentGroupId)
@@ -300,6 +301,14 @@ export async function importBingoBoard(
 
         const localToDbGroupId = new Map<string, string>()
 
+        // Old files have no order indexes and others repeat them: number the
+        // rows so that the order of the file decides (groups first on a tie).
+        const orderIndexes = new Map(
+          [...(tileData.goalGroups ?? []), ...(tileData.goals ?? [])]
+            .sort((a, b) => a.orderIndex - b.orderIndex)
+            .map((row, index) => [row, index])
+        )
+
         // Insert goal groups
         if (tileData.goalGroups && tileData.goalGroups.length > 0) {
           // Resolve hierarchical dependencies by iteratively inserting groups
@@ -331,7 +340,7 @@ export async function importBingoBoard(
                     name: group.name || null,
                     logicalOperator: group.logicalOperator,
                     minRequiredGoals: group.minRequiredGoals,
-                    orderIndex: group.orderIndex,
+                    orderIndex: orderIndexes.get(group),
                   })
                   .returning()
 
@@ -372,7 +381,7 @@ export async function importBingoBoard(
                 description: goal.description,
                 targetValue: goal.targetValue,
                 goalType: goal.goalType,
-                orderIndex: goal.orderIndex,
+                orderIndex: orderIndexes.get(goal),
               })
               .returning()
 

@@ -711,41 +711,42 @@ const CASES: Case[] = [
     expect: "denied",
   },
   {
-    key: key("goal-groups.ts", "moveGoalToGroup"),
+    key: key("goal-groups.ts", "placeGoalItems"),
     call: (x) =>
-      goalGroupActions.moveGoalToGroup(x.event1.goalId, x.event2Extra.goalGroupId),
+      goalGroupActions.placeGoalItems(x.event2.tileId, [x.event2.goalId], {
+        parentId: x.event2Extra.goalGroupId,
+      }),
+    expect: "denied",
+  },
+  {
+    key: key("goal-groups.ts", "placeGoalItems"),
+    call: (x) =>
+      goalGroupActions.placeGoalItems(x.event1.tileId, [x.event1.goalId], {
+        parentId: x.event2Extra.goalGroupId,
+      }),
     expect: "denied",
     note: "a Goal of Event 1 into a group of Event 2",
   },
   {
-    key: key("goal-groups.ts", "moveGroupToGroup"),
+    key: key("goal-groups.ts", "placeGoalItems"),
     call: (x) =>
-      goalGroupActions.moveGroupToGroup(
-        x.event1.goalGroupId,
-        x.event2Extra.goalGroupId
+      goalGroupActions.placeGoalItems(
+        x.event1.tileId,
+        [x.event1.goalId, x.event2.goalId],
+        { parentId: null }
       ),
-    expect: "denied",
-    note: "a group of Event 1 into a group of Event 2",
-  },
-  {
-    key: key("goal-groups.ts", "reorderItems"),
-    call: (x) =>
-      goalGroupActions.reorderItems([
-        { id: x.event1.goalId, type: "goal", orderIndex: 0 },
-        { id: x.event2.goalId, type: "goal", orderIndex: 1 },
-      ]),
     expect: "denied",
     note: "a Goal of Event 1 mixed with one of Event 2",
   },
   {
-    key: key("goal-groups.ts", "moveMultipleItems"),
+    key: key("goal-groups.ts", "groupGoalItems"),
     call: (x) =>
-      goalGroupActions.moveMultipleItems(
-        [{ id: x.event1.goalId, type: "goal" }],
-        x.event2Extra.goalGroupId
-      ),
+      goalGroupActions.groupGoalItems(x.event1.tileId, [
+        x.event1.goalId,
+        x.event2.goalId,
+      ]),
     expect: "denied",
-    note: "a Goal of Event 1 into a group of Event 2",
+    note: "a Goal of Event 1 mixed with one of Event 2",
   },
   {
     key: key("goals.ts", "addGoalValue"),

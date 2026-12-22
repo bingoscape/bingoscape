@@ -1,14 +1,15 @@
 "use client"
 
 import { useState } from "react"
-import { DndContext, closestCenter, DragOverlay } from "@dnd-kit/core"
-import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable"
-import { Layers, ListChecks, Target } from "lucide-react"
+import { DndContext, DragOverlay, type CollisionDetection } from "@dnd-kit/core"
+import { SortableContext } from "@dnd-kit/sortable"
+import { Layers, Target } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { toast } from "@/hooks/use-toast"
 import type { GoalTreeNode } from "@/app/actions/goal-groups"
 import { updateGoalGroup, deleteGoalGroup } from "@/app/actions/goal-groups"
 import { AddGoalDrawer } from "@/components/goals/add-goal-drawer"
+import { CompletionSummary } from "@/components/goals/completion-summary"
 import { CreateGroupDialog } from "@/components/goals/create-group-dialog"
 import { DragPreview } from "@/components/goals/drag-preview"
 import { GoalsEmptyState } from "@/components/goals/goals-empty-state"
@@ -26,6 +27,30 @@ import {
 } from "@/components/goals/use-pending-goals"
 import { flattenGoalTree } from "@/components/goals/utils"
 import { summarizeGoalCompletion } from "@/lib/goal-summary"
+
+/** The row at the height of the pointer, or of the preview for the keyboard; between two rows the nearest. */
+const rowAtPointer: CollisionDetection = ({
+  collisionRect,
+  droppableContainers,
+  droppableRects,
+  pointerCoordinates,
+}) => {
+  const y =
+    pointerCoordinates?.y ?? collisionRect.top + collisionRect.height / 2
+  return droppableContainers
+    .flatMap((container) => {
+      const rect = droppableRects.get(container.id)
+      if (!rect) return []
+      const value = Math.max(rect.top - y, y - rect.bottom, 0)
+      return [
+        { id: container.id, data: { droppableContainer: container, value } },
+      ]
+    })
+    .sort((a, b) => a.data.value - b.data.value)
+}
+
+/** Rows that make room would move the highlighted row away from the pointer. */
+const keepRowsInPlace = () => null
 
 interface GoalTreeEditorProps {
   tileId: string
@@ -83,6 +108,7 @@ export function GoalTreeEditor({
   const flatTree = flattenGoalTree(tree, expandedGroups)
 
   const { sensors, activeId, handleDragStart, handleDragEnd } = useGoalTreeDnd({
+    tileId,
     flatTree,
     selectedNodes,
     setSelectedNodes,
@@ -152,15 +178,7 @@ export function GoalTreeEditor({
 
       {(completionSummary || (hasSufficientRights && !isEmpty)) && (
         <div className="space-y-1">
-          {completionSummary && (
-            <div className="bg-muted/40 flex items-start gap-2 rounded-md border px-3 py-2 text-sm">
-              <ListChecks
-                aria-hidden="true"
-                className="text-primary mt-0.5 h-4 w-4 shrink-0"
-              />
-              <p>{completionSummary}</p>
-            </div>
-          )}
+          {completionSummary && <CompletionSummary text={completionSummary} />}
           {hasSufficientRights && !isEmpty && <GoalsHelp />}
         </div>
       )}
@@ -177,13 +195,13 @@ export function GoalTreeEditor({
 
       <DndContext
         sensors={sensors}
-        collisionDetection={closestCenter}
+        collisionDetection={rowAtPointer}
         onDragStart={handleDragStart}
         onDragEnd={handleDragEnd}
       >
         <SortableContext
           items={flatTree.map((n) => n.id)}
-          strategy={verticalListSortingStrategy}
+          strategy={keepRowsInPlace}
         >
           {!isEmpty && (
             <div className="border-border relative ml-1 space-y-2 border-l pl-2 [--goal-indent:0.75rem] @sm:ml-2 @sm:pl-4 @sm:[--goal-indent:1.25rem]">

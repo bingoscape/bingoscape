@@ -81,6 +81,8 @@ interface TilePanelProps {
   onClose?: () => void
   /** Opens the Board's tracker settings (where the Wise Old Man competition is linked). */
   onOpenTrackerSettings?: () => void
+  /** The Goal canvas in the Board area. Omit where it is not offered (phones). */
+  goalCanvas?: { isOpen: boolean; onToggle: () => void }
   /** Extra classes for the scroll container (the mobile drawer limits its height). */
   scrollClassName?: string
   scrollStyle?: CSSProperties
@@ -143,6 +145,7 @@ export function TilePanel({
   onSelectTile,
   onClose,
   onOpenTrackerSettings,
+  goalCanvas,
   scrollClassName,
   scrollStyle,
 }: TilePanelProps) {
@@ -181,6 +184,7 @@ export function TilePanel({
         onSubTabChange={onSubTabChange}
         onClose={onClose}
         onOpenTrackerSettings={onOpenTrackerSettings}
+        goalCanvas={goalCanvas}
       />
     </TilePanelScroll>
   )
@@ -204,6 +208,7 @@ function TilePanelBody({
   onSubTabChange,
   onClose,
   onOpenTrackerSettings,
+  goalCanvas,
 }: Omit<
   TilePanelProps,
   "onSelectTile" | "tile" | "scrollClassName" | "scrollStyle"
@@ -453,6 +458,7 @@ function TilePanelBody({
               womLinked={bingo.womCompetitionId != null}
               onOpenTrackerSettings={onOpenTrackerSettings}
               onGoalsChanged={workspace.refresh}
+              canvas={goalCanvas}
             />
           </TabsContent>
         )}

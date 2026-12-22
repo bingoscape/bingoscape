@@ -1,3 +1,4 @@
+import { childrenOf } from "@/lib/goal-tree"
 import { validateNewGoal, type NewGoalInput } from "@/server/goal-create"
 
 /**
@@ -15,6 +16,7 @@ export interface SourceGroup {
   logicalOperator: "AND" | "OR" | "SUM"
   minRequiredGoals: number
   orderIndex: number
+  createdAt?: Date
 }
 
 export interface SourceGoal {
@@ -24,6 +26,7 @@ export interface SourceGoal {
   targetValue: number
   goalType: "generic" | "item" | "metric"
   orderIndex: number
+  createdAt?: Date
   itemGoal?: {
     itemId: number
     baseName: string
@@ -87,8 +90,8 @@ function goalToInput(goal: SourceGoal): NewGoalInput | null {
 }
 
 /**
- * Plans a copy of the tile's goal tree. Siblings keep their relative order
- * (groups before goals on equal order indexes, as the tile panel shows them).
+ * Plans a copy of the tile's goal tree. Siblings keep the order the tile
+ * panel shows them in.
  * Fails, without a partial plan, when the tile has nothing to copy or a goal
  * cannot be recreated as it is stored.
  */
@@ -106,29 +109,20 @@ export function buildCopyPlan(
   const state: { failure: string | null } = { failure: null }
 
   const build = (parentId: string | null): PlanNode[] => {
-    const siblings = [
-      ...groups
-        .filter((group) => group.parentGroupId === parentId)
-        .map((group) => ({ group, order: group.orderIndex, rank: 0 })),
-      ...goals
-        .filter((goal) => goal.parentGroupId === parentId)
-        .map((goal) => ({ goal, order: goal.orderIndex, rank: 1 })),
-    ].sort((a, b) => a.order - b.order || a.rank - b.rank)
-
     const nodes: PlanNode[] = []
-    for (const sibling of siblings) {
-      if ("group" in sibling) {
+    for (const sibling of childrenOf(groups, goals, parentId)) {
+      if (sibling.type === "group") {
         groupCount++
         nodes.push({
           kind: "group",
-          name: sibling.group.name,
-          operator: sibling.group.logicalOperator,
-          minRequiredGoals: sibling.group.minRequiredGoals,
-          children: build(sibling.group.id),
+          name: sibling.row.name,
+          operator: sibling.row.logicalOperator,
+          minRequiredGoals: sibling.row.minRequiredGoals,
+          children: build(sibling.row.id),
         })
         continue
       }
-      const input = goalToInput(sibling.goal)
+      const input = goalToInput(sibling.row)
       const error = input
         ? validateNewGoal(input)
         : "a goal is missing its item or metric details"

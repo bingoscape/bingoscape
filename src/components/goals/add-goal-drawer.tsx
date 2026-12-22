@@ -36,6 +36,7 @@ import { GenericGoalForm } from "./generic-goal-form"
 import { ItemGoalForm } from "./item-goal-form"
 import { MetricGoalForm } from "./metric-goal-form"
 import type { GoalType, MetricType, SelectedItem } from "./types"
+import { leaveEscapeToField } from "./utils"
 
 /** How many of the most recently added goals the drawer lists. */
 const MAX_ADDED_SHOWN = 3
@@ -52,6 +53,8 @@ interface AddGoalDrawerProps {
   womLinked: boolean
   /** Opens the tracker settings, where the competition is linked. */
   onOpenTrackerSettings?: () => void
+  /** Prevent the event to move the focus yourself when the drawer closes. */
+  onCloseAutoFocus?: (event: Event) => void
 }
 
 /**
@@ -64,32 +67,15 @@ export function AddGoalDrawer({
   open,
   onOpenChange,
   onOpenTrackerSettings,
+  onCloseAutoFocus,
   ...panelProps
 }: AddGoalDrawerProps) {
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
         side="right"
-        onEscapeKeyDown={(event) => {
-          // Escape in a search field with text clears the text (the field does
-          // that itself) instead of closing the drawer and losing the picks.
-          const target = event.target
-          if (
-            target instanceof HTMLInputElement &&
-            target.hasAttribute("data-escape-clears") &&
-            target.value !== ""
-          ) {
-            event.preventDefault()
-          }
-          // Panels that handle Escape themselves (stepping back) mark
-          // themselves, so a pasted list is not lost to a stray Escape.
-          if (
-            target instanceof Element &&
-            target.closest("[data-escape-guard]")
-          ) {
-            event.preventDefault()
-          }
-        }}
+        onEscapeKeyDown={leaveEscapeToField}
+        onCloseAutoFocus={onCloseAutoFocus}
         className="z-50 flex w-[min(100vw,540px)] flex-col gap-0 overflow-hidden p-0 sm:max-w-[540px]"
       >
         <AddGoalPanel

@@ -2,7 +2,6 @@
 
 import { useState } from "react"
 import { Loader2, Save } from "lucide-react"
-import { parseItemName } from "osrs-item-data"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -17,12 +16,59 @@ import { OsrsItemSearch } from "@/components/osrs-item-search"
 import { toast } from "@/hooks/use-toast"
 import { getMetricTargetCopy, METRIC_GOAL_LABEL } from "@/lib/osrs-metrics"
 import { parseTargetInput, validateNumberInput } from "@/lib/number-input"
-import { updateGoal, updateItemGoal, updateMetricGoal } from "@/app/actions/bingo"
+import {
+  updateGoal,
+  updateItemGoal,
+  updateMetricGoal,
+  type NewGoalInput,
+} from "@/app/actions/bingo"
 import type { OsrsItem } from "@/types/osrs-items"
+import {
+  buildGenericGoalInput,
+  buildItemGoalInput,
+  buildMetricGoalInput,
+} from "./goal-inputs"
 import { MetricSelectItems } from "./metric-select-items"
 import { NumberField } from "./number-field"
 import type { GoalNodeData, GroupOperator } from "./types"
-import { resolveItemId } from "./utils"
+
+const UPDATED: Record<NewGoalInput["type"], string> = {
+  item: "Item goal has been updated successfully.",
+  metric: `${METRIC_GOAL_LABEL} goal has been updated successfully.`,
+  generic: "Goal has been updated successfully.",
+}
+
+/** Saves the new values of a Goal, whose type stays the same. */
+export function saveGoal(
+  goalId: string,
+  input: NewGoalInput
+): Promise<{ success: boolean; error?: string }> {
+  switch (input.type) {
+    case "item":
+      return updateItemGoal(
+        goalId,
+        input.itemId,
+        input.itemName,
+        input.baseName,
+        input.imageUrl,
+        input.exactVariant,
+        input.targetValue
+      )
+    case "metric":
+      return updateMetricGoal(
+        goalId,
+        input.metricType,
+        input.metricName,
+        input.targetValue,
+        input.description
+      )
+    case "generic":
+      return updateGoal(goalId, {
+        description: input.description,
+        targetValue: input.targetValue,
+      })
+  }
+}
 
 interface GoalEditFormProps {
   goalId: string
@@ -31,7 +77,10 @@ interface GoalEditFormProps {
   parentOperator?: GroupOperator
   /** Leaves edit mode (after a save or a cancel). */
   onClose: () => void
-  onRefresh: () => void
+  /** Takes the new values and saves them itself, instead of this form. */
+  onSave?: (input: NewGoalInput) => void
+  /** Called after this form saved them. */
+  onRefresh?: () => void
 }
 
 /** Inline editor for a single Goal; its state starts from the Goal's current values. */
@@ -40,6 +89,7 @@ export function GoalEditForm({
   goalData,
   parentOperator,
   onClose,
+  onSave,
   onRefresh,
 }: GoalEditFormProps) {
   const isItemGoal = goalData.goalType === "item" && goalData.itemGoal
@@ -85,83 +135,39 @@ export function GoalEditForm({
     const targetValue = parseTargetInput(editTargetValue)
     if (targetValue === null) return
 
+    const input: NewGoalInput =
+      goalData.goalType === "item" && editSelectedItem
+        ? buildItemGoalInput(editSelectedItem, targetValue)
+        : goalData.goalType === "metric"
+          ? {
+              ...buildMetricGoalInput(
+                editMetricType,
+                editMetricName,
+                targetValue
+              ),
+              description: `${editMetricName} (${editMetricType})`,
+            }
+          : buildGenericGoalInput(editDescription, targetValue)
+    if (onSave) {
+      onSave(input)
+      onClose()
+      return
+    }
+
     setIsSaving(true)
 
     try {
-      if (goalData.goalType === "item" && editSelectedItem) {
-        // Update item goal
-        const itemId = resolveItemId(editSelectedItem)
-        const parsed = parseItemName(editSelectedItem.name)
-
-        const result = await updateItemGoal(
-          goalId,
-          itemId,
-          editSelectedItem.name,
-          parsed.baseName,
-          editSelectedItem.imageUrl,
-          parsed.variant ?? null,
-          targetValue
-        )
-
-        if (result.success) {
-          toast({
-            title: "Goal updated",
-            description: "Item goal has been updated successfully.",
-          })
-          onClose()
-          onRefresh()
-        } else {
-          toast({
-            title: "Error",
-            description: result.error ?? "Failed to update goal",
-            variant: "destructive",
-          })
-        }
-      } else if (goalData.goalType === "metric") {
-        // Update metric goal
-        const result = await updateMetricGoal(
-          goalId,
-          editMetricType,
-          editMetricName,
-          targetValue,
-          `${editMetricName} (${editMetricType})`
-        )
-
-        if (result.success) {
-          toast({
-            title: "Goal updated",
-            description: `${METRIC_GOAL_LABEL} goal has been updated successfully.`,
-          })
-          onClose()
-          onRefresh()
-        } else {
-          toast({
-            title: "Error",
-            description: result.error ?? "Failed to update goal",
-            variant: "destructive",
-          })
-        }
+      const result = await saveGoal(goalId, input)
+      if (result.success) {
+        toast({ title: "Goal updated", description: UPDATED[input.type] })
+        onClose()
+        onRefresh?.()
       } else {
-        // Update generic goal
-        const result = await updateGoal(goalId, {
-          description: editDescription,
-          targetValue,
+        toast({
+          title: "Error",
+          description: result.error ?? "Failed to update goal",
+          variant: "destructive",
         })
-
-        if (result.success) {
-          toast({
-            title: "Goal updated",
-            description: "Goal has been updated successfully.",
-          })
-          onClose()
-          onRefresh()
-        } else {
-          toast({
-            title: "Error",
-            description: result.error ?? "Failed to update goal",
-            variant: "destructive",
-          })
-        }
       }
     } finally {
       setIsSaving(false)
