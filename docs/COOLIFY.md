@@ -89,13 +89,20 @@ registered with the provider.
 
 ### Scheduled tasks (on the `app` service)
 
-| Task           | Schedule    | Environments | Command                                                                                                         |
-| -------------- | ----------- | ------------ | --------------------------------------------------------------------------------------------------------------- |
-| unlock         | `* * * * *` | all          | `sh -c 'wget -qO- --header "Authorization: Bearer $CRON_SECRET" http://127.0.0.1:3000/api/cron/unlock'`         |
-| rbac-reconcile | `0 4 * * *` | production   | `sh -c 'wget -qO- --header "Authorization: Bearer $CRON_SECRET" http://127.0.0.1:3000/api/cron/rbac-reconcile'` |
+| Task           | Schedule      | Environments | Command                                                                                                         |
+| -------------- | ------------- | ------------ | --------------------------------------------------------------------------------------------------------------- |
+| unlock         | `* * * * *`   | all          | `sh -c 'wget -qO- --header "Authorization: Bearer $CRON_SECRET" http://127.0.0.1:3000/api/cron/unlock'`         |
+| rbac-reconcile | `0 4 * * *`   | production   | `sh -c 'wget -qO- --header "Authorization: Bearer $CRON_SECRET" http://127.0.0.1:3000/api/cron/rbac-reconcile'` |
+| tracker-sync   | `*/5 * * * *` | production   | `sh -c 'wget -qO- --header "Authorization: Bearer $CRON_SECRET" http://127.0.0.1:3000/api/cron/tracker-sync'`   |
 
 The reconcile route answers non-2xx on findings, so the task fails and Coolify
 notifies Discord.
+
+`tracker-sync` is the scheduled Wise Old Man Tracker Sync (at most 10 Boards
+per run). It answers non-2xx only when every WOM call of the run failed. Set
+`WISEOLDMAN_API_KEY` where it runs: without a key WOM allows 20 requests a
+minute per IP, and each environment keeps its own request budget, so add the
+task to staging only with its own key.
 
 ## Reverse proxy and TLS
 

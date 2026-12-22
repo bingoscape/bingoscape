@@ -58,7 +58,7 @@ Workflows are in `.github/workflows/`; details in `docs/GITHUB-ACTIONS.md`, GitH
 - All environments are Coolify Docker Compose resources reading `docker-compose.coolify.yml`; Coolify pulls the CI images and builds nothing. App configuration lives in the Coolify environment variables, not in GitHub.
 - **Migrations run during every deploy**, before the new app starts (`migrate` must exit successfully before `app` starts). A rollback does not revert the database, so migrations must stay compatible with the previous app version (add first, remove in a later release).
 - Coolify compose deploys have **no rolling update**: every deploy has a short downtime, and a failed migration or unhealthy app leaves the site down until the previous tag is deployed.
-- Scheduled jobs (`/api/cron/unlock` every minute, `/api/cron/rbac-reconcile` daily in production) are Coolify scheduled tasks; failures alert Discord.
+- Scheduled jobs (`/api/cron/unlock` every minute, `/api/cron/rbac-reconcile` daily in production, `/api/cron/tracker-sync` every 5 minutes in production) are Coolify scheduled tasks; failures alert Discord.
 - TLS and the reverse proxy are Coolify's Traefik; the app sends its own security headers (HSTS, `X-Frame-Options`, CSP).
 - Dependabot (`.github/dependabot.yml`) opens weekly PRs for GitHub Actions, Docker base images (Node major stays at 24) and npm (minor/patch grouped).
 

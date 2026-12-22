@@ -325,6 +325,8 @@ export const POLICY_REGISTRY: Readonly<Record<string, PolicyEntry>> = {
   [`${A}tracker.ts#linkWiseOldManCompetition`]: perm("board:manage"),
   [`${A}tracker.ts#unlinkWiseOldManCompetition`]: perm("board:manage"),
   [`${A}tracker.ts#setTrackerTeamLink`]: perm("board:manage"),
+  [`${A}tracker.ts#refreshTrackerPlayers`]: perm("board:manage"),
+  [`${A}tracker.ts#setTrackerAutoSync`]: perm("board:manage"),
 
   // --- goals --------------------------------------------------------------
   [`${A}bingo.ts#createGoals`]: perm("board:manage"),
@@ -457,6 +459,11 @@ export const POLICY_REGISTRY: Readonly<Record<string, PolicyEntry>> = {
   [`${R}cron/rbac-reconcile/route.ts#GET`]: {
     kind: "secret",
     reason: "Bearer CRON_SECRET, fail closed when unset",
+  },
+  [`${R}cron/tracker-sync/route.ts#GET`]: {
+    kind: "secret",
+    reason:
+      "Bearer CRON_SECRET, fail closed when unset; scheduled Tracker Sync of due Boards",
   },
   [`${R}cron/unlock/route.ts#GET`]: {
     kind: "secret",

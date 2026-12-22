@@ -5,8 +5,17 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { and, eq, inArray } from "drizzle-orm"
 
-import { setTrackerTeamLink, syncTrackerProgress } from "@/app/actions/tracker"
+import {
+  createWiseOldManCompetition,
+  linkWiseOldManCompetition,
+  refreshTrackerPlayers,
+  setTrackerAutoSync,
+  setTrackerTeamLink,
+  syncTrackerProgress,
+} from "@/app/actions/tracker"
 import { getServerAuthSession } from "@/server/auth"
+import { runTrackerRefresh, runTrackerSync } from "@/server/tracker-sync"
+import { WomPausedError } from "@/server/wom-budget"
 import { db } from "@/server/db"
 import {
   bingos,
@@ -24,6 +33,8 @@ import {
 } from "@/server/__tests__/helpers/battleship-fixture"
 
 const mockGetCompetitionDetails = jest.fn()
+const mockCreateCompetition = jest.fn()
+const mockUpdateAll = jest.fn()
 jest.mock("@wise-old-man/utils", () => ({
   ...jest.requireActual("@wise-old-man/utils"),
   // wiseoldman.ts builds its client at import, before this file's consts exist.
@@ -31,6 +42,8 @@ jest.mock("@wise-old-man/utils", () => ({
     competitions: {
       getCompetitionDetails: (...args: unknown[]) =>
         mockGetCompetitionDetails(...args),
+      createCompetition: (...args: unknown[]) => mockCreateCompetition(...args),
+      updateAll: (...args: unknown[]) => mockUpdateAll(...args),
     },
   })),
 }))
@@ -54,13 +67,47 @@ jest.mock("@/lib/logger", () => ({
 
 const session = getServerAuthSession as jest.Mock
 
+/** What the WOM client throws for an HTTP error: an Error with `statusCode`. */
+function womHttpError(statusCode: number, message = "WOM error") {
+  return Object.assign(new Error(message), { statusCode })
+}
+
 /** WOM competition 168806 ("J's Jingles" vs "Feliese Navidad") fetched with `?metrics=farming`. */
-const competition168806 = JSON.parse(
+const competition168806Json = JSON.parse(
   readFileSync(
     join(__dirname, "fixtures/wom-competition-168806-farming.json"),
     "utf8"
   )
 )
+// The WOM client turns the competition's date strings into Dates.
+const competition168806 = {
+  ...competition168806Json,
+  startsAt: new Date(competition168806Json.startsAt),
+  endsAt: new Date(competition168806Json.endsAt),
+}
+const STARTS_AT = new Date("2026-12-01T07:00:00.000Z")
+const ENDS_AT = new Date("2027-01-07T21:00:00.000Z")
+
+async function trackerWindowOf(bingoId: string) {
+  const bingo = await db.query.bingos.findFirst({
+    where: eq(bingos.id, bingoId),
+    columns: { womStartsAt: true, womEndsAt: true },
+  })
+  return bingo && { startsAt: bingo.womStartsAt, endsAt: bingo.womEndsAt }
+}
+
+async function syncStateOf(bingoId: string) {
+  return db.query.bingos.findFirst({
+    where: eq(bingos.id, bingoId),
+    columns: {
+      trackerAutoSync: true,
+      trackerLastSyncedAt: true,
+      trackerLastSyncSource: true,
+      trackerLastRefreshedAt: true,
+      trackerSyncError: true,
+    },
+  })
+}
 
 // Summed by hand (jq) from the fixture's farming deltas.
 const JS_JINGLES_FARMING = 5047149
@@ -172,6 +219,17 @@ describe("syncTrackerProgress", () => {
     ).toEqual({ "JRING Team": "J's Jingles", "LIESE Team": "Feliese Navidad" })
   })
 
+  it("stores the competition's start and end from the sync's read", async () => {
+    mockGetCompetitionDetails.mockResolvedValue(competition168806)
+
+    await syncTrackerProgress(fx.bingoId)
+
+    expect(await trackerWindowOf(fx.bingoId)).toEqual({
+      startsAt: STARTS_AT,
+      endsAt: ENDS_AT,
+    })
+  })
+
   it("writes nothing and returns the error when the WOM request fails", async () => {
     mockGetCompetitionDetails.mockRejectedValue(
       new Error("429 Too Many Requests")
@@ -185,6 +243,7 @@ describe("syncTrackerProgress", () => {
     expect(result).toEqual({
       success: false,
       error: "Failed to fetch competition data from WiseOldMan.",
+      retryable: true,
     })
     expect((await progressOf(fx.teamAId))?.currentValue).toBe(42)
     expect(await progressOf(fx.teamBId)).toBeUndefined()
@@ -193,6 +252,104 @@ describe("syncTrackerProgress", () => {
     })
     expect(stored.map((t) => t.trackerTeamName)).toEqual([null, null])
   })
+
+  it("runs a scheduled sync without a session and records when and how it synced", async () => {
+    mockGetCompetitionDetails.mockResolvedValue(competition168806)
+    session.mockResolvedValue(null)
+    const before = Date.now()
+
+    const result = await runTrackerSync(fx.bingoId, "scheduled")
+
+    expect(result).toMatchObject({ success: true })
+    expect((await progressOf(fx.teamAId))?.currentValue).toBe(
+      JS_JINGLES_FARMING
+    )
+    const bingo = await syncStateOf(fx.bingoId)
+    expect(bingo?.trackerLastSyncSource).toBe("scheduled")
+    expect(bingo?.trackerLastSyncedAt?.getTime()).toBeGreaterThanOrEqual(before)
+  })
+
+  // A refresh can stop scheduled sync (rejected code) right before a read that succeeds:
+  // the reason must stay until a manager turns scheduled sync back on.
+  it("records a manual sync and keeps a stored sync error", async () => {
+    mockGetCompetitionDetails.mockResolvedValue(competition168806)
+    await db
+      .update(bingos)
+      .set({
+        trackerAutoSync: false,
+        trackerSyncError: "Verification code rejected",
+      })
+      .where(eq(bingos.id, fx.bingoId))
+
+    expect(await syncTrackerProgress(fx.bingoId)).toMatchObject({
+      success: true,
+    })
+
+    expect(await syncStateOf(fx.bingoId)).toMatchObject({
+      trackerLastSyncSource: "manual",
+      trackerAutoSync: false,
+      trackerSyncError: "Verification code rejected",
+    })
+  })
+
+  it.each([
+    [404, "Wise Old Man competition not found"],
+    [403, "Verification code rejected"],
+  ])(
+    "turns scheduled sync off and stores the reason when WOM answers %i",
+    async (status, reason) => {
+      mockGetCompetitionDetails.mockRejectedValue(womHttpError(status))
+
+      const result = await runTrackerSync(fx.bingoId, "scheduled")
+
+      expect(result).toEqual({
+        success: false,
+        error: reason,
+        retryable: false,
+      })
+      expect(await syncStateOf(fx.bingoId)).toMatchObject({
+        trackerAutoSync: false,
+        trackerSyncError: reason,
+        trackerLastSyncedAt: null,
+      })
+    }
+  )
+
+  it.each([
+    [
+      "a 5xx",
+      womHttpError(503),
+      "Failed to fetch competition data from WiseOldMan.",
+    ],
+    [
+      "a 429",
+      womHttpError(429),
+      "Wise Old Man rate limit reached. Please try again later.",
+    ],
+    [
+      "a paused budget",
+      new WomPausedError(new Date(Date.now() + 60_000)),
+      "Wise Old Man rate limit reached. Please try again later.",
+    ],
+  ])(
+    "returns a retryable failure and changes nothing on %s",
+    async (_, error, message) => {
+      mockGetCompetitionDetails.mockRejectedValue(error)
+
+      const result = await runTrackerSync(fx.bingoId, "scheduled")
+
+      expect(result).toEqual({
+        success: false,
+        error: message,
+        retryable: true,
+      })
+      expect(await syncStateOf(fx.bingoId)).toMatchObject({
+        trackerAutoSync: true,
+        trackerSyncError: null,
+        trackerLastSyncedAt: null,
+      })
+    }
+  )
 
   it("overwrites stored progress with a lower value or 0, keeping completions", async () => {
     const feliesePlaysNoFarming = {
@@ -320,5 +477,223 @@ describe("setTrackerTeamLink", () => {
 
     expect(result).toMatchObject({ success: false, code: "FORBIDDEN" })
     expect(await linkOf(fx.teamAId)).toBeNull()
+  })
+})
+
+describe("linking and creating a Tracker", () => {
+  let fx: BattleshipFixture
+
+  beforeEach(async () => {
+    mockGetCompetitionDetails.mockReset()
+    mockCreateCompetition.mockReset()
+    fx = await createBattleshipFixture({ bingoType: "standard" })
+    session.mockResolvedValue({ user: { id: fx.managerId } })
+  })
+
+  afterEach(async () => {
+    await fx.cleanup()
+  })
+
+  it("stores the competition's start and end when linking", async () => {
+    mockGetCompetitionDetails.mockResolvedValue(competition168806)
+
+    const result = await linkWiseOldManCompetition(fx.bingoId, 168806, "code")
+
+    expect(result).toEqual({ success: true })
+    expect(await trackerWindowOf(fx.bingoId)).toEqual({
+      startsAt: STARTS_AT,
+      endsAt: ENDS_AT,
+    })
+  })
+
+  it("stores the created competition's start and end", async () => {
+    mockCreateCompetition.mockResolvedValue({
+      competition: { id: 999, startsAt: STARTS_AT, endsAt: ENDS_AT },
+      verificationCode: "123-456-789",
+    })
+
+    const result = await createWiseOldManCompetition(fx.bingoId, "farming")
+
+    expect(result).toEqual({ success: true, womCompetitionId: 999 })
+    expect(await trackerWindowOf(fx.bingoId)).toEqual({
+      startsAt: STARTS_AT,
+      endsAt: ENDS_AT,
+    })
+  })
+})
+
+describe("refreshing a Tracker's players", () => {
+  let fx: BattleshipFixture
+
+  beforeEach(async () => {
+    mockUpdateAll.mockReset()
+    fx = await createBattleshipFixture({ bingoType: "standard" })
+    session.mockResolvedValue({ user: { id: fx.managerId } })
+    await db
+      .update(bingos)
+      .set({ womCompetitionId: 168806, womVerificationCode: "123-456-789" })
+      .where(eq(bingos.id, fx.bingoId))
+  })
+
+  afterEach(async () => {
+    await fx.cleanup()
+  })
+
+  it("asks WOM to update the competition's players and records when", async () => {
+    mockUpdateAll.mockResolvedValue({ count: 7, message: "7 players updated" })
+    const before = Date.now()
+
+    const result = await refreshTrackerPlayers(fx.bingoId)
+
+    expect(result).toEqual({ success: true, count: 7 })
+    expect(mockUpdateAll).toHaveBeenCalledWith(168806, "123-456-789")
+    const state = await syncStateOf(fx.bingoId)
+    expect(state?.trackerLastRefreshedAt?.getTime()).toBeGreaterThanOrEqual(
+      before
+    )
+  })
+
+  it("refuses a second refresh within the hour, saying how long to wait", async () => {
+    await db
+      .update(bingos)
+      .set({ trackerLastRefreshedAt: new Date(Date.now() - 20 * 60_000) })
+      .where(eq(bingos.id, fx.bingoId))
+
+    const result = await refreshTrackerPlayers(fx.bingoId)
+
+    expect(result).toMatchObject({
+      success: false,
+      error: "Players were refreshed recently. Try again in 40 minutes.",
+    })
+    expect(mockUpdateAll).not.toHaveBeenCalled()
+  })
+
+  it("needs the verification code and does not call WOM without it", async () => {
+    await db
+      .update(bingos)
+      .set({ womVerificationCode: null })
+      .where(eq(bingos.id, fx.bingoId))
+
+    const result = await refreshTrackerPlayers(fx.bingoId)
+
+    expect(result).toMatchObject({
+      success: false,
+      error: "Add the competition's verification code to refresh its players",
+    })
+    expect(mockUpdateAll).not.toHaveBeenCalled()
+  })
+
+  it("rejects a user who cannot manage the board", async () => {
+    session.mockResolvedValue({ user: { id: fx.memberAId } })
+
+    const result = await refreshTrackerPlayers(fx.bingoId)
+
+    expect(result).toMatchObject({ success: false, code: "FORBIDDEN" })
+    expect(mockUpdateAll).not.toHaveBeenCalled()
+  })
+
+  it("counts WOM having no outdated players as a refresh", async () => {
+    mockUpdateAll.mockRejectedValue(
+      Object.assign(
+        new Error("This competition has no outdated participants."),
+        { statusCode: 400 }
+      )
+    )
+
+    const result = await runTrackerRefresh(fx.bingoId)
+
+    expect(result).toEqual({ success: true, count: 0 })
+    expect(
+      (await syncStateOf(fx.bingoId))?.trackerLastRefreshedAt
+    ).not.toBeNull()
+  })
+
+  it("turns scheduled sync off when WOM rejects the verification code", async () => {
+    mockUpdateAll.mockRejectedValue(
+      Object.assign(new Error("Incorrect verification code."), {
+        statusCode: 403,
+      })
+    )
+
+    const result = await runTrackerRefresh(fx.bingoId)
+
+    expect(result).toEqual({
+      success: false,
+      error: "Verification code rejected",
+      retryable: false,
+    })
+    expect(await syncStateOf(fx.bingoId)).toMatchObject({
+      trackerAutoSync: false,
+      trackerSyncError: "Verification code rejected",
+      trackerLastRefreshedAt: null,
+    })
+  })
+
+  it("leaves everything as it was when WOM is down", async () => {
+    mockUpdateAll.mockRejectedValue(
+      Object.assign(new Error("Bad gateway"), { statusCode: 502 })
+    )
+
+    const result = await runTrackerRefresh(fx.bingoId)
+
+    expect(result).toMatchObject({ success: false, retryable: true })
+    expect(await syncStateOf(fx.bingoId)).toMatchObject({
+      trackerAutoSync: true,
+      trackerSyncError: null,
+      trackerLastRefreshedAt: null,
+    })
+  })
+})
+
+describe("setTrackerAutoSync", () => {
+  let fx: BattleshipFixture
+
+  beforeEach(async () => {
+    fx = await createBattleshipFixture({ bingoType: "standard" })
+    session.mockResolvedValue({ user: { id: fx.managerId } })
+    await db
+      .update(bingos)
+      .set({
+        trackerAutoSync: false,
+        trackerSyncError: "Verification code rejected",
+      })
+      .where(eq(bingos.id, fx.bingoId))
+  })
+
+  afterEach(async () => {
+    await fx.cleanup()
+  })
+
+  it("turns scheduled sync back on and clears the stored error", async () => {
+    expect(await setTrackerAutoSync(fx.bingoId, true)).toEqual({
+      success: true,
+    })
+
+    expect(await syncStateOf(fx.bingoId)).toMatchObject({
+      trackerAutoSync: true,
+      trackerSyncError: null,
+    })
+  })
+
+  it("turns scheduled sync off", async () => {
+    await db
+      .update(bingos)
+      .set({ trackerAutoSync: true, trackerSyncError: null })
+      .where(eq(bingos.id, fx.bingoId))
+
+    expect(await setTrackerAutoSync(fx.bingoId, false)).toEqual({
+      success: true,
+    })
+
+    expect((await syncStateOf(fx.bingoId))?.trackerAutoSync).toBe(false)
+  })
+
+  it("rejects a user who cannot manage the board", async () => {
+    session.mockResolvedValue({ user: { id: fx.memberAId } })
+
+    const result = await setTrackerAutoSync(fx.bingoId, true)
+
+    expect(result).toMatchObject({ success: false, code: "FORBIDDEN" })
+    expect((await syncStateOf(fx.bingoId))?.trackerAutoSync).toBe(false)
   })
 })

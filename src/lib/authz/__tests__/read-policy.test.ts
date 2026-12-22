@@ -238,6 +238,7 @@ describe("secrets", () => {
     codephrase: "phrase",
     womCompetitionId: 7,
     womVerificationCode: "code",
+    trackerSyncError: "Verification code rejected",
   }
 
   it("shows the codephrase to managers and, by default, to players", () => {
@@ -257,17 +258,19 @@ describe("secrets", () => {
     expect(codephraseVisible("member", decisions)).toBe(false)
   })
 
-  it("redacts a Board per level; only managers get the verification code", () => {
+  it("redacts a Board per level; only managers get the verification code and sync error", () => {
     expect(redactBoardSecrets(board, "manager")).toEqual(board)
     expect(redactBoardSecrets(board, "member")).toEqual({
       ...board,
       womVerificationCode: null,
+      trackerSyncError: null,
     })
     for (const level of ["public", "summary", "none"] as const) {
       expect(redactBoardSecrets(board, level)).toEqual({
         codephrase: "",
         womCompetitionId: null,
         womVerificationCode: null,
+        trackerSyncError: null,
       })
     }
   })

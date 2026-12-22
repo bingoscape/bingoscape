@@ -414,6 +414,13 @@
       "when": 1796472575249,
       "tag": "0058_game_account_unlink",
       "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1797895642996,
+      "tag": "0059_tracker_scheduled_sync",
+      "breakpoints": true
     }
   ]
 }

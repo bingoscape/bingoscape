@@ -617,6 +617,16 @@ const CASES: Case[] = [
       tracker.setTrackerTeamLink(x.event2.bingoId, x.event2.teamId, "WOM"),
     expect: "denied",
   },
+  {
+    key: key("tracker.ts", "refreshTrackerPlayers"),
+    call: (x) => tracker.refreshTrackerPlayers(x.event2.bingoId),
+    expect: "denied",
+  },
+  {
+    key: key("tracker.ts", "setTrackerAutoSync"),
+    call: (x) => tracker.setTrackerAutoSync(x.event2.bingoId, false),
+    expect: "denied",
+  },
   // --- goals --------------------------------------------------------------
   {
     key: key("bingo.ts", "createGoals"),

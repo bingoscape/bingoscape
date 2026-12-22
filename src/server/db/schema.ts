@@ -496,6 +496,23 @@ export const bingos = createTable("bingos", {
   }),
   womCompetitionId: integer("wom_competition_id"),
   womVerificationCode: varchar("wom_verification_code", { length: 255 }),
+  // Tracker: the linked WOM competition's window, stored from every competition read
+  womStartsAt: timestamp("wom_starts_at", { mode: "date", withTimezone: true }),
+  womEndsAt: timestamp("wom_ends_at", { mode: "date", withTimezone: true }),
+  trackerAutoSync: boolean("tracker_auto_sync").default(true).notNull(),
+  trackerLastSyncedAt: timestamp("tracker_last_synced_at", {
+    mode: "date",
+    withTimezone: true,
+  }),
+  // 'scheduled' | 'manual', enforced by a CHECK constraint in the migration
+  trackerLastSyncSource: varchar("tracker_last_sync_source", { length: 16 }).$type<
+    "scheduled" | "manual"
+  >(),
+  trackerLastRefreshedAt: timestamp("tracker_last_refreshed_at", {
+    mode: "date",
+    withTimezone: true,
+  }),
+  trackerSyncError: text("tracker_sync_error"),
 })
 
 export const bingosRelations = relations(bingos, ({ one, many }) => ({
