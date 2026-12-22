@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-22
+
+### Added
+
+- **Goal canvas (#301).** People who manage a Board can edit one Tile's Goal tree as nested boxes on a surface that pans and zooms, opened from the Tile's Goals tab. They can move, add, edit, delete and group Goals and groups there, by pointer or keyboard, also several at once. The layout is automatic and nothing extra is stored. The list stays the default, and both edit the same tree. The canvas needs a window at least 1024 px wide. See `docs/GOAL-CANVAS.md`
+
+### Changed
+
+- **Goals and groups share one order (#301).** Under one parent, a group can now stand between two Goals, and every view, export and API shows that same order. Some existing Tiles that mix loose Goals and groups will show them in a different order. Completion is not affected
+- **Dragging in the Goal list (#301).** The row under the pointer is highlighted and rows no longer slide aside. An item lands below that row when dragged down and above it when dragged up. A move is saved completely or not at all
+
 ## [1.5.0] - 2026-12-22
 
 ### Added
