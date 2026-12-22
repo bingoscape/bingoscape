@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-22
+
+### Added
+
+- **Scheduled Tracker Sync (#297).** Boards with a linked WiseOldMan competition now sync on their own. A new Coolify task (`/api/cron/tracker-sync`, every 5 minutes) syncs up to 10 Boards per run, those synced longest ago first, each at most every 15 minutes. It only runs between the competition's start and 24 hours after its end, and only for Boards with a metric goal. It asks WiseOldMan to refresh outdated players every 6 hours, and once more in the last 6 hours before the end, following WiseOldMan's API guidance. A scheduled sync has the same effects as a manual one: it updates progress, can complete tiles and posts Discord notifications. Boards linked before this release get one scheduled read to store their competition's dates (#299). If that competition is not running, the read writes no progress, so old Events get no new tile completions or Discord posts. Each Board has a "Scheduled sync" switch, on by default. If WiseOldMan reports the competition gone or rejects the verification code, scheduled sync turns off and managers see why, until they turn it back on. Migration 0059 (additive)
+- **Sync status on the board (#297).** The board header shows "Last synced …" (scheduled or manual) to everyone who can view the Board. Managers also see "Scheduled sync stopped: <reason>", which opens Tracker settings. Tracker settings show when the Board last synced and when players were last refreshed. They also gain a "Refresh Players" button that asks WiseOldMan to update outdated participants, at most once an hour per Board
+
+### Changed
+
+- **WiseOldMan requests are paced (#297).** All WiseOldMan calls share one client and request budget. Requests go out at least a second apart, and after a `429` all of them pause until `Retry-After`. Requests carry a User-Agent with contact details, as WiseOldMan asks. Set `WISEOLDMAN_API_KEY` in production
+
 ## [1.4.0] - 2026-12-14
 
 ### Added
