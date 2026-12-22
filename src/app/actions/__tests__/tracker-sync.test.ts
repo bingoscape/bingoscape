@@ -87,6 +87,16 @@ const competition168806 = {
 }
 const STARTS_AT = new Date("2026-12-01T07:00:00.000Z")
 const ENDS_AT = new Date("2027-01-07T21:00:00.000Z")
+const DAY_MS = 24 * 60 * 60 * 1000
+
+/** competition168806 with its start and end moved relative to now. */
+function competitionAround(startOffsetMs: number, endOffsetMs: number) {
+  return {
+    ...competition168806,
+    startsAt: new Date(Date.now() + startOffsetMs),
+    endsAt: new Date(Date.now() + endOffsetMs),
+  }
+}
 
 async function trackerWindowOf(bingoId: string) {
   const bingo = await db.query.bingos.findFirst({
@@ -254,7 +264,9 @@ describe("syncTrackerProgress", () => {
   })
 
   it("runs a scheduled sync without a session and records when and how it synced", async () => {
-    mockGetCompetitionDetails.mockResolvedValue(competition168806)
+    mockGetCompetitionDetails.mockResolvedValue(
+      competitionAround(-DAY_MS, DAY_MS)
+    )
     session.mockResolvedValue(null)
     const before = Date.now()
 
@@ -267,6 +279,35 @@ describe("syncTrackerProgress", () => {
     const bingo = await syncStateOf(fx.bingoId)
     expect(bingo?.trackerLastSyncSource).toBe("scheduled")
     expect(bingo?.trackerLastSyncedAt?.getTime()).toBeGreaterThanOrEqual(before)
+  })
+
+  // Boards linked before their dates were stored get one scheduled read: an
+  // Event that ended long ago must not complete Tiles or ping Discord.
+  it("stores the dates but writes no progress when a scheduled sync finds the competition ended", async () => {
+    const ended = competitionAround(-30 * DAY_MS, -2 * DAY_MS)
+    mockGetCompetitionDetails.mockResolvedValue(ended)
+
+    const result = await runTrackerSync(fx.bingoId, "scheduled")
+
+    expect(result).toMatchObject({ success: true })
+    expect(await progressOf(fx.teamAId)).toBeUndefined()
+    expect(await trackerWindowOf(fx.bingoId)).toEqual({
+      startsAt: ended.startsAt,
+      endsAt: ended.endsAt,
+    })
+    expect((await syncStateOf(fx.bingoId))?.trackerLastSyncedAt).toBeNull()
+  })
+
+  it("still writes progress when a manager syncs an ended competition", async () => {
+    mockGetCompetitionDetails.mockResolvedValue(
+      competitionAround(-30 * DAY_MS, -2 * DAY_MS)
+    )
+
+    await syncTrackerProgress(fx.bingoId)
+
+    expect((await progressOf(fx.teamAId))?.currentValue).toBe(
+      JS_JINGLES_FARMING
+    )
   })
 
   // A refresh can stop scheduled sync (rejected code) right before a read that succeeds:

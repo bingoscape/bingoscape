@@ -16,15 +16,17 @@ import {
 import { logger } from "@/lib/logger"
 import { db } from "@/server/db"
 import { bingos, goals, tiles } from "@/server/db/schema"
-import { runTrackerRefresh, runTrackerSync } from "@/server/tracker-sync"
+import {
+  AFTER_END_MS,
+  runTrackerRefresh,
+  runTrackerSync,
+} from "@/server/tracker-sync"
 import { womPausedUntil } from "@/server/wom-budget"
 
 const MINUTE_MS = 60 * 1000
 const HOUR_MS = 60 * MINUTE_MS
 const MAX_BOARDS_PER_RUN = 10
 const MIN_SYNC_INTERVAL_MS = 15 * MINUTE_MS
-/** Gains are still read for a day after the end, for late WOM updates. */
-const AFTER_END_MS = 24 * HOUR_MS
 // WOM's API guidelines: auto-update players at 1–6h intervals, or risk an IP ban.
 const REFRESH_INTERVAL_MS = 6 * HOUR_MS
 
